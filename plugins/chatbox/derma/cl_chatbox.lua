@@ -242,6 +242,12 @@ function PANEL:GetActiveTab()
 	return self.tabs[self.activeTab]
 end
 
+function PANEL:PerformLayout()
+	if (IsValid(self.suggestions)) then
+		self.suggestions:UpdateBounds()
+	end
+end
+
 -- called when the active tab is changed
 -- `panel` is the corresponding history panel
 function PANEL:OnTabChanged(panel)
@@ -826,6 +832,151 @@ end
 
 vgui.Register("ixChatboxAutocompleteEntry", PANEL, "Panel")
 
+-- chatbox suggestions panel
+-- holds suggestions for the command argument that's currently being typed, sits right above the textentry
+PANEL = {}
+
+function PANEL:Init()
+	self.suggestions = {}
+	self.suggestionPanels = {}
+	self.suggestionIndex = 0
+end
+
+function PANEL:GetSuggestions()
+	return self.suggestions
+end
+
+function PANEL:Update(text)
+	self.suggestions = ix.command.GetSuggestions(text, self:GetMaxEntries())
+	self.suggestionIndex = 0
+
+	-- leave the old ones in while fading out
+	if (#self.suggestions == 0) then
+		if (self:IsOpen()) then
+			self:SetVisible(false)
+		end
+
+		return
+	end
+
+	for _, v in ipairs(self.suggestionPanels) do
+		v:Remove()
+	end
+
+	self.suggestionPanels = {}
+
+	for k, v in ipairs(self.suggestions) do
+		local panel = self:Add("ixChatboxSuggestionEntry")
+		panel:SetSuggestion(v)
+		panel.OnMousePressed = function(_, key)
+			if (key == MOUSE_LEFT) then
+				self:OnSelected(self:Select(k))
+			end
+		end
+
+		self.suggestionPanels[k] = panel
+	end
+
+	self:GetVBar():SetScroll(0)
+	self:UpdateBounds()
+
+	if (!self:IsOpen()) then
+		self:SetVisible(true)
+	end
+end
+
+-- fits the panel to its entries at the bottom of the chat history
+function PANEL:UpdateBounds()
+	local parent = self:GetParent()
+	local height = 0
+
+	for _, v in ipairs(self.suggestionPanels) do
+		height = height + v:GetTall()
+	end
+
+	height = math.min(height, parent:GetTall() - parent.buttons:GetTall() - 7)
+
+	self:SetSize(parent:GetWide() - 8, height)
+	self:SetPos(4, parent:GetTall() - height - 4)
+end
+
+-- highlights the given suggestion and returns the text that should replace the textentry
+function PANEL:Select(index)
+	self.suggestionIndex = index
+
+	for k, v in ipairs(self.suggestionPanels) do
+		v:SetHighlighted(k == index)
+	end
+
+	self:ScrollToChild(self.suggestionPanels[index])
+
+	return self.suggestions[index].result
+end
+
+function PANEL:SelectNext(bBackwards)
+	local index = self.suggestionIndex + (bBackwards and -1 or 1)
+
+	-- wrap around if we're past either end
+	if (index > #self.suggestions) then
+		index = 1
+	elseif (index < 1) then
+		index = #self.suggestions
+	end
+
+	return self:Select(index)
+end
+
+-- called when a suggestion is clicked
+function PANEL:OnSelected(text)
+end
+
+vgui.Register("ixChatboxSuggestions", PANEL, "ixChatboxAutocomplete")
+
+-- suggestion entry
+PANEL = {}
+
+function PANEL:Init()
+	self:Dock(TOP)
+	self:SetCursor("hand")
+
+	self.name = self:Add("DLabel")
+	self.name:Dock(LEFT)
+	self.name:DockMargin(4, 0, 8, 0)
+	self.name:SetFont("ixChatFont")
+	self.name:SetTextColor(ix.config.Get("color"))
+	self.name:SetExpensiveShadow(1, color_black)
+
+	self.description = self:Add("DLabel")
+	self.description:Dock(FILL)
+	self.description:SetFont("ixChatFont")
+	self.description:SetTextColor(ColorAlpha(color_white, 150))
+	self.description:SetExpensiveShadow(1, color_black)
+
+	self.highlightAlpha = 0
+end
+
+function PANEL:SetHighlighted(bValue)
+	self:CreateAnimation(animationTime, {
+		index = 7,
+		target = {highlightAlpha = bValue and 1 or 0},
+		easing = "outQuint"
+	})
+end
+
+function PANEL:SetSuggestion(suggestion)
+	self.name:SetText(suggestion.text)
+	self.name:SizeToContents()
+	self.description:SetText(suggestion.description or "")
+
+	self:SetTall(self.name:GetTall() + 6)
+end
+
+function PANEL:Paint(width, height)
+	derma.SkinFunc("PaintChatboxAutocompleteEntry", self, width, height)
+end
+
+vgui.Register("ixChatboxSuggestionEntry", PANEL, "Panel")
+
 -- main chatbox panel
 -- this contains the text entry, tab sheets, and callbacks for other panel events
 PANEL = {}
@@ -865,6 +1016,15 @@ function PANEL:Init()
 	self.autocomplete:Dock(FILL)
 	self.autocomplete:DockMargin(4, 3, 4, 4) -- top margin is 3 to account for tab 1px border
 	self.autocomplete:SetZPos(3)
+
+	self.suggestions = self.tabs:Add("ixChatboxSuggestions")
+	self.suggestions:SetZPos(4)
+	self.suggestions.OnSelected = function(_, text)
+		self:SetCommandText(text)
+		self.entry:RequestFocus()
+	end
+
+	self.tabs.suggestions = self.suggestions
 
 	self.alpha = 0
 	self:SetActive(false)
@@ -935,6 +1095,7 @@ function PANEL:SetActive(bActive)
 		self:SetKeyboardInputEnabled(false)
 
 		self.autocomplete:SetVisible(false)
+		self.suggestions:SetVisible(false)
 		self.preview:SetVisible(false)
 		self.entry:SetText("")
 		self.preview:SetCommand("")
@@ -1164,6 +1325,7 @@ function PANEL:OnTextChanged(text)
 	local chatClassCommand = self:GetTextEntryChatClass(text)
 
 	self.prefix:SetText(hook.Run("GetChatPrefixInfo", text))
+	self.suggestions:Update(text)
 
 	if (chatClassCommand) then
 		preview:SetCommand(chatClassCommand)
@@ -1207,10 +1369,19 @@ function PANEL:OnTextChanged(text)
 	end
 end
 
+-- replaces the text in the textentry with a filled in suggestion
+function PANEL:SetCommandText(text)
+	self.entry:SetText(text)
+	self.entry:SetCaretPos(text:utf8len())
+	self.preview:UpdateArguments(text)
+end
+
 DEFINE_BASECLASS("DTextEntry")
 function PANEL:OnKeyCodeTyped(key)
 	if (key == KEY_TAB) then
-		if (self.autocomplete:IsOpen() and #self.autocomplete:GetCommands() > 0) then
+		if (self.suggestions:IsOpen()) then
+			self:SetCommandText(self.suggestions:SelectNext(input.IsShiftDown()))
+		elseif (self.autocomplete:IsOpen() and #self.autocomplete:GetCommands() > 0) then
 			local newText = self.autocomplete:SelectNext()
 
 			self.entry:SetText(newText)

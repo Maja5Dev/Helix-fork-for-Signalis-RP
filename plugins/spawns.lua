@@ -58,6 +58,16 @@ ix.command.Add("SpawnAdd", {
 		ix.type.string,
 		bit.bor(ix.type.text, ix.type.optional)
 	},
+	suggestions = {
+		"faction",
+		function(command, client, arguments)
+			return ix.command.suggestionTypes.class(command, client, arguments, function(class)
+				local faction = ix.faction.indices[class.faction]
+
+				return ix.util.StringMatches(faction.uniqueID, arguments[1]) or ix.util.StringMatches(L(faction.name), arguments[1])
+			end)
+		end
+	},
 	OnRun = function(self, client, name, class)
 		local info = ix.faction.indices[name:lower()]
 		local info2

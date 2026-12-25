@@ -28,6 +28,9 @@ restricted to certain usergroups using a [CAMI](https://github.com/glua/CAMI)-co
 -- @field[type=table,opt] arguments If this field is defined, then additional checks will be performed to ensure that the
 -- arguments given to the command are valid. This removes extra boilerplate code since all the passed arguments are guaranteed
 -- to be valid. See `CommandArgumentsStructure` for more information.
+-- @field[type=table,opt=nil] suggestions Suggestions that the chatbox shows for each argument, by argument index. Each one is
+-- either the name of a type in `ix.command.suggestionTypes` or a function that returns an array of suggestions. Players,
+-- characters and bools don't need this. See `gamemode/core/libs/cl_suggestion.lua` for an example.
 -- @field[type=boolean,opt=false] adminOnly Provides an additional check to see if the user is an admin before running.
 -- @field[type=boolean,opt=false] superAdminOnly Provides an additional check to see if the user is a superadmin before running.
 -- @field[type=string,opt=nil] privilege Manually specify a privilege name for this command. It will always be prefixed with
