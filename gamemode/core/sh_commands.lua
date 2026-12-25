@@ -1226,40 +1226,56 @@ ix.command.Add("PlyTransferClass", {
 		ix.type.character,
 		ix.type.text
 	},
+	suggestions = {[2] = "class"},
 	OnRun = function(self, client, target, name)
-		local class = ix.class.teams[name]
+		local class
 
-		if (!class) then
-			for _, v in pairs(ix.class.list) do
-				if (ix.util.StringMatches(L(v.name, client), name)) then
-					class = v
+		for _, v in ipairs(ix.class.list) do
+			if (ix.util.StringMatches(v.uniqueID, name) or ix.util.StringMatches(L(v.name, client), name)) then
+				class = v
 
-					break
-				end
+				break
 			end
 		end
 
-		if (class) then
-			local bHasWhitelist = target:GetPlayer():HasWhitelist(class.index)
-
-			if (bHasWhitelist) then
-				target.vars.class = class.uniqueID
-				target:SetClass(class.index)
-
-				if (class.OnTransferred) then
-					class:OnTransferred(target)
-				end
-
-				for _, v in ipairs(player.GetAll()) do
-					if (self:OnCheckAccess(v) or v == target:GetPlayer()) then
-						v:NotifyLocalized("cChangeFactionClass", client:GetName(), target:GetName(), L(faction.name, v))
-					end
-				end
-			else
-				return "@charNotWhitelistedClass", target:GetName(), L(faction.name, client)
-			end
-		else
+		if (name == "" or !class) then
 			return "@invalidClass"
+		end
+
+		local targetPlayer = target:GetPlayer()
+		local faction = ix.faction.indices[class.faction]
+		local bNewFaction = target:GetFaction() != class.faction
+
+		if (bNewFaction and !targetPlayer:HasWhitelist(class.faction)) then
+			return "@charNotWhitelisted", target:GetName(), L(faction.name, client)
+		end
+
+		if (!targetPlayer:HasClassWhitelist(class.index)) then
+			return "@charNotWhitelistedClass", target:GetName(), L(class.name, client)
+		end
+
+		local oldClass = target:GetClass()
+
+		-- a class only works in its own faction, so the character has to move there too
+		if (bNewFaction) then
+			target:SetFaction(class.faction)
+
+			if (faction.OnTransferred) then
+				faction:OnTransferred(target)
+			end
+		end
+
+		target:SetClass(class.index)
+		hook.Run("PlayerJoinedClass", targetPlayer, class.index, oldClass)
+
+		if (class.OnTransferred) then
+			class:OnTransferred(target)
+		end
+
+		for _, v in player.Iterator() do
+			if (self:OnCheckAccess(v) or v == targetPlayer) then
+				v:NotifyLocalized("cChangeFactionClass", client:GetName(), target:GetName(), L(class.name, v), L(faction.name, v))
+			end
 		end
 	end
 })
