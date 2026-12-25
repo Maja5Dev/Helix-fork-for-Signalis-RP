@@ -5,6 +5,11 @@ PLUGIN.name = "Chatbox"
 PLUGIN.author = "`impulse"
 PLUGIN.description = "Replaces the chatbox to enable customization, autocomplete, and useful info."
 
+ix.config.Add("chatSuggestionRecognition", true, "Whether or not command suggestions leave out characters that the player " ..
+	"doesn't recognize. Admins always see everyone.", nil, {
+	category = "chat"
+})
+
 if (CLIENT) then
 	ix.chat.history = ix.chat.history or {} -- array of strings the player has entered into the chatbox
 	ix.chat.currentCommand = ""

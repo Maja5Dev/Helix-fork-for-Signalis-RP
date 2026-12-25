@@ -220,6 +220,7 @@ ix.command.Add("CharGiveFlag", {
 		ix.type.character,
 		bit.bor(ix.type.string, ix.type.optional)
 	},
+	suggestions = {[2] = "flag"},
 	OnRun = function(self, client, target, flags)
 		-- show string request if no flags are specified
 		if (!flags) then
@@ -255,6 +256,7 @@ ix.command.Add("CharTakeFlag", {
 		ix.type.character,
 		bit.bor(ix.type.string, ix.type.optional)
 	},
+	suggestions = {[2] = "flag"},
 	OnRun = function(self, client, target, flags)
 		if (!flags) then
 			return client:RequestString("@flagTakeTitle", "@cmdCharTakeFlag", function(text)
@@ -329,6 +331,18 @@ ix.command.Add("CharSetBodygroup", {
 		ix.type.string,
 		bit.bor(ix.type.number, ix.type.optional)
 	},
+	suggestions = {
+		[2] = function(command, client, arguments)
+			local target = ix.util.FindPlayer(arguments[1])
+			local result = {}
+
+			for _, v in ipairs(IsValid(target) and target:GetBodyGroups() or {}) do
+				result[#result + 1] = {text = v.name, description = "0-" .. (v.num - 1)}
+			end
+
+			return result
+		end
+	},
 	OnRun = function(self, client, target, bodygroup, value)
 		local index = target:GetPlayer():FindBodygroupByName(bodygroup)
 
@@ -358,6 +372,7 @@ ix.command.Add("CharSetAttribute", {
 		ix.type.string,
 		ix.type.number
 	},
+	suggestions = {[2] = "attribute"},
 	OnRun = function(self, client, target, attributeName, level)
 		for k, v in pairs(ix.attributes.list) do
 			if (ix.util.StringMatches(L(v.name, client), attributeName) or ix.util.StringMatches(k, attributeName)) then
@@ -379,6 +394,7 @@ ix.command.Add("CharAddAttribute", {
 		ix.type.string,
 		ix.type.number
 	},
+	suggestions = {[2] = "attribute"},
 	OnRun = function(self, client, target, attributeName, level)
 		for k, v in pairs(ix.attributes.list) do
 			if (ix.util.StringMatches(L(v.name, client), attributeName) or ix.util.StringMatches(k, attributeName)) then
@@ -424,6 +440,7 @@ ix.command.Add("CharGiveItem", {
 		ix.type.string,
 		bit.bor(ix.type.number, ix.type.optional)
 	},
+	suggestions = {[2] = "item"},
 	OnRun = function(self, client, target, item, amount)
 		local uniqueID = item:lower()
 
@@ -664,6 +681,7 @@ ix.command.Add("PlyWhitelistFaction", {
 		ix.type.string,
 		ix.type.text
 	},
+	suggestions = {"player", "faction"},
 	OnRun = function(self, client, target, name)
 		if (target == "") then
 			return "@invalidArg", 1
@@ -744,6 +762,7 @@ ix.command.Add("PlyWhitelistClass", {
 		ix.type.string,
 		ix.type.text
 	},
+	suggestions = {"player", "class"},
 	OnRun = function(self, client, target, name)
 		if (target == "") then
 			return "@invalidArg", 1
@@ -796,6 +815,7 @@ ix.command.Add("PlyForceWhitelistClass", {
 		ix.type.string,
 		ix.type.text
 	},
+	suggestions = {"player", "class"},
 	OnRun = function(self, client, target, name)
 		if (target == "") then
 			return "@invalidArg", 1
@@ -872,6 +892,7 @@ ix.command.Add("PlyUnwhitelistFaction", {
 		ix.type.string,
 		ix.type.text
 	},
+	suggestions = {"player", "faction"},
 	OnRun = function(self, client, target, name)
 		local faction = ix.faction.teams[name]
 
@@ -974,6 +995,7 @@ ix.command.Add("PlyUnwhitelistClass", {
 		ix.type.string,
 		ix.type.text
 	},
+	suggestions = {"player", "class"},
 	OnRun = function(self, client, target, name)
 		local class = ix.faction.teams[name]
 
@@ -1085,6 +1107,13 @@ ix.command.Add("CharFallOver", {
 ix.command.Add("BecomeClass", {
 	description = "@cmdBecomeClass",
 	arguments = ix.type.text,
+	suggestions = {
+		function(command, client, arguments)
+			return ix.command.suggestionTypes.class(command, client, arguments, function(class)
+				return client:GetCharacter() and ix.class.CanSwitchTo(client, class.index)
+			end)
+		end
+	},
 	OnRun = function(self, client, class)
 		if client:IsAdmin() then
 			return "@noPerm"
@@ -1151,6 +1180,7 @@ ix.command.Add("PlyTransfer", {
 		ix.type.character,
 		ix.type.text
 	},
+	suggestions = {[2] = "faction"},
 	OnRun = function(self, client, target, name)
 		local faction = ix.faction.teams[name]
 
@@ -1196,40 +1226,56 @@ ix.command.Add("PlyTransferClass", {
 		ix.type.character,
 		ix.type.text
 	},
+	suggestions = {[2] = "class"},
 	OnRun = function(self, client, target, name)
-		local class = ix.class.teams[name]
+		local class
 
-		if (!class) then
-			for _, v in pairs(ix.class.list) do
-				if (ix.util.StringMatches(L(v.name, client), name)) then
-					class = v
+		for _, v in ipairs(ix.class.list) do
+			if (ix.util.StringMatches(v.uniqueID, name) or ix.util.StringMatches(L(v.name, client), name)) then
+				class = v
 
-					break
-				end
+				break
 			end
 		end
 
-		if (class) then
-			local bHasWhitelist = target:GetPlayer():HasWhitelist(class.index)
-
-			if (bHasWhitelist) then
-				target.vars.class = class.uniqueID
-				target:SetClass(class.index)
-
-				if (class.OnTransferred) then
-					class:OnTransferred(target)
-				end
-
-				for _, v in ipairs(player.GetAll()) do
-					if (self:OnCheckAccess(v) or v == target:GetPlayer()) then
-						v:NotifyLocalized("cChangeFactionClass", client:GetName(), target:GetName(), L(faction.name, v))
-					end
-				end
-			else
-				return "@charNotWhitelistedClass", target:GetName(), L(faction.name, client)
-			end
-		else
+		if (name == "" or !class) then
 			return "@invalidClass"
+		end
+
+		local targetPlayer = target:GetPlayer()
+		local faction = ix.faction.indices[class.faction]
+		local bNewFaction = target:GetFaction() != class.faction
+
+		if (bNewFaction and !targetPlayer:HasWhitelist(class.faction)) then
+			return "@charNotWhitelisted", target:GetName(), L(faction.name, client)
+		end
+
+		if (!targetPlayer:HasClassWhitelist(class.index)) then
+			return "@charNotWhitelistedClass", target:GetName(), L(class.name, client)
+		end
+
+		local oldClass = target:GetClass()
+
+		-- a class only works in its own faction, so the character has to move there too
+		if (bNewFaction) then
+			target:SetFaction(class.faction)
+
+			if (faction.OnTransferred) then
+				faction:OnTransferred(target)
+			end
+		end
+
+		target:SetClass(class.index)
+		hook.Run("PlayerJoinedClass", targetPlayer, class.index, oldClass)
+
+		if (class.OnTransferred) then
+			class:OnTransferred(target)
+		end
+
+		for _, v in player.Iterator() do
+			if (self:OnCheckAccess(v) or v == targetPlayer) then
+				v:NotifyLocalized("cChangeFactionClass", client:GetName(), target:GetName(), L(class.name, v), L(faction.name, v))
+			end
 		end
 	end
 })
@@ -1241,12 +1287,15 @@ ix.command.Add("CharSetClass", {
 		ix.type.character,
 		ix.type.text
 	},
+	suggestions = {[2] = "class"},
 	OnRun = function(self, client, target, class)
 		local classTable
 
 		for _, v in ipairs(ix.class.list) do
 			if (ix.util.StringMatches(v.uniqueID, class) or ix.util.StringMatches(v.name, class)) then
 				classTable = v
+
+				break
 			end
 		end
 

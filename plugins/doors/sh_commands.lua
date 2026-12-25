@@ -193,6 +193,7 @@ ix.command.Add("DoorSetFaction", {
 	privilege = "Manage Doors",
 	adminOnly = true,
 	arguments = bit.bor(ix.type.text, ix.type.optional),
+	suggestions = {"faction"},
 	OnRun = function(self, client, name)
 		-- Get the door the player is looking at.
 		local entity = client:GetEyeTrace().Entity
@@ -450,6 +451,7 @@ ix.command.Add("DoorSetClass", {
 	privilege = "Manage Doors",
 	adminOnly = true,
 	arguments = bit.bor(ix.type.text, ix.type.optional),
+	suggestions = {"class"},
 	OnRun = function(self, client, name)
 		-- Get the door the player is looking at.
 		local entity = client:GetEyeTrace().Entity
