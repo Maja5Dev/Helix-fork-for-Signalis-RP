@@ -533,32 +533,33 @@ if (SERVER) then
 			end
 
 			for _, v in ipairs(self:GetWeapons()) do
+				local item = v.ixItem
+
 				-- drop active weapon
-				if ix.config.Get("dropActiveWeaponOnDeath", false) then
-					local dItem = v.ixItem
-					if entity.ixActiveWeapon == v:GetClass() and dItem then
-						local isEquipped = dItem:GetData("equip", false)
-						if isEquipped then
-							dItem:Unequip(self, false)
-						end
-						--dItem:SetData("equip", false)
+				if (item and item.Equip and item.Unequip and entity.ixActiveWeapon == v:GetClass()
+				and ix.config.Get("dropActiveWeaponOnDeath", false)) then
+					local ammo = self:GetAmmoCount(v:GetPrimaryAmmoType())
 
-						local eyepos = self:EyePos()
-						local eyeang = self:EyeAngles()
-						local aimvector = self:GetAimVector()
+					item:Unequip(self, false)
 
-						local droppedEnt = dItem:Transfer(nil, nil, nil, self)
-						if isentity(droppedEnt) then
-							droppedEnt:SetPos(eyepos + (aimvector * 20))
-							droppedEnt:SetAngles(eyeang)
+					local droppedEntity = item:Transfer(nil, nil, nil, self)
 
-							dItem.player = nil
+					if (isentity(droppedEntity)) then
+						droppedEntity:SetPos(self:EyePos() + self:GetAimVector() * 20)
+						droppedEntity:SetAngles(self:EyeAngles())
 
-							if isEquipped then
-								self:StripWeapon(v:GetClass())
-							end
-						end
+						item.player = nil
+					else
+						-- it couldn't be dropped, so give it back when they get up
+						entity.ixWeapons[#entity.ixWeapons + 1] = {
+							item = item,
+							invID = item.invID,
+							ammo = ammo
+						}
 					end
+
+					-- a dropped weapon can't be remembered below, or they would get up with a copy of it
+					continue
 				end
 
 				if (v.ixItem and v.ixItem.Equip and v.ixItem.Unequip) then

@@ -77,7 +77,7 @@ function PANEL:SetClass(data)
 			model = char:GetModel()
 		end
 
-		self.icon:SetModel(model.mdl)
+		self.icon:SetModel(model)
 	end
 
 	self.label:SetText(L(data.name))

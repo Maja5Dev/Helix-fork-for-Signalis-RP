@@ -1,141 +1,212 @@
 
-local function isValidSteamid(steamid)
-	return string.match(steamid, "^STEAM_[01]:[01]:%d+$") ~= nil or string.match(steamid, "^7656119%d+$") ~= nil
+-- Returns the SteamID64 for either kind of SteamID, or nil if it isn't one.
+local function ParseSteamID(steamID)
+	if (steamID:match("^STEAM_[01]:[01]:%d+$")) then
+		return util.SteamIDTo64(steamID)
+	elseif (steamID:match("^7656119%d+$")) then
+		return steamID
+	end
 end
 
-local function isSignalisRPPlayerVerified(steamid)
-		if !ix.config.Get("signalisRPverification", false) then
-				return true
+local function IsSignalisRPPlayerVerified(steamID)
+	if (!ix.config.Get("signalisRPverification", false)) then
+		return true
+	end
+
+	local json = file.Read("signalis_rp_verification/db.json", "DATA")
+	local database = json and util.JSONToTable(json, false, true)
+	local playerData = database and database[steamID]
+
+	return playerData and playerData["discordId"] and true or false
+end
+
+-- What's different between faction and class whitelists. The key is the type in ix_queued_whitelists.
+local whitelistTypes = {
+	faction = {
+		dataKey = "whitelists",
+		whitelistPhrase = "whitelist",
+		unwhitelistPhrase = "unwhitelist",
+		Set = function(target, info, bWhitelisted)
+			return target:SetWhitelisted(info.index, bWhitelisted)
 		end
+	},
+	class = {
+		dataKey = "class_whitelists",
+		whitelistPhrase = "class_whitelist",
+		unwhitelistPhrase = "class_unwhitelist",
+		Set = function(target, info, bWhitelisted)
+			return target:SetClassWhitelisted(info.index, bWhitelisted)
+		end
+	}
+}
 
-    local jsonDB = file.Read("signalis_rp_verification/db.json", "DATA")
-    if jsonDB then
-        local database = util.JSONToTable(jsonDB, false, true)
-        local playerData = database[steamid]
+local function NotifyWhitelist(command, client, target, phrase, info)
+	local clientName = IsValid(client) and client:GetName() or "Console"
+	local targetName = isstring(target) and target or target:GetName()
 
-        if playerData and playerData["discordId"] then
-            return true
-        end
-    end
-    return false
-end
-
-function WhitelistPlayer(this, client, targetPlayer, class)
-	if targetPlayer:SetClassWhitelisted(class.index, true) then
-		for _, v in ipairs(player.GetAll()) do
-			if (this:OnCheckAccess(v) or v == targetPlayer) then
-				v:NotifyLocalized("class_whitelist", client:GetName(), targetPlayer:GetName(), L(class.name, v))
-			end
+	for _, v in player.Iterator() do
+		if (command:OnCheckAccess(v) or v == target) then
+			v:NotifyLocalized(phrase, clientName, targetName, L(info.name, v))
 		end
 	end
 end
 
--- lua_run checkProtektorWhitelists(Entity(1), "replika_arar")
-function checkProtektorWhitelists(this, client, targetPlayer, class)
-	if class.isProtektor == false then
-		WhitelistPlayer(this, client, targetPlayer, class)
-		return
+local function NotifyClient(client, phrase)
+	if (IsValid(client)) then
+		client:NotifyLocalized(phrase)
 	end
+end
 
-	local steamID64 = targetPlayer:SteamID64()
-	local query = mysql:Select("ix_players")
-	query:Select("data")
-	query:Where("steamid", steamID64)
-	query:Limit(1)
-	query:Callback(function(result)
-		if (istable(result) and #result > 0) then
-			local data = util.JSONToTable(result[1].data or "[]")
-			local class_whitelists = data.class_whitelists and data.class_whitelists[Schema.folder]
+local function WhitelistPlayer(command, client, target, whitelistType, info)
+	if (whitelistTypes[whitelistType].Set(target, info, true)) then
+		NotifyWhitelist(command, client, target, whitelistTypes[whitelistType].whitelistPhrase, info)
+	end
+end
 
-			if class_whitelists and (class_whitelists["replika_stcr"] or class_whitelists["replika_star"] or class_whitelists["replika_klbr"]) then
-				client:NotifyLocalized("protektorWhitelist")
-				return
+-- Gets the queued whitelists of a player who's offline. The callback receives a table of row IDs by unique ID.
+local function GetQueuedWhitelists(steamID64, whitelistType, callback)
+	local query = mysql:Select("ix_queued_whitelists")
+		query:Select("whitelist_id")
+		query:Select("index")
+		query:Select("unique_id")
+		query:Where("type", whitelistType)
+		query:Where("steamid", steamID64)
+		query:Callback(function(result)
+			local queued = {}
+
+			for _, v in ipairs(result or {}) do
+				local uniqueID = v.unique_id
+
+				-- older rows only have the index
+				if (!uniqueID or uniqueID == "" or uniqueID == "NULL") then
+					local index = tonumber(v.index)
+					local info
+
+					if (whitelistType == "faction") then
+						info = ix.faction.indices[index]
+					else
+						info = ix.class.list[index]
+					end
+
+					uniqueID = info and info.uniqueID
+				end
+
+				if (uniqueID) then
+					queued[uniqueID] = queued[uniqueID] or {}
+					table.insert(queued[uniqueID], v.whitelist_id)
+				end
 			end
-			WhitelistPlayer(this, client, targetPlayer, class)
-		end
-	end)
+
+			callback(queued)
+		end)
 	query:Execute()
 end
 
-function checkProtektorWhitelistsSteamid(this, client, steamId, class)
-	if class.isProtektor == false then
-		WhitelistSteamid(this, client, steamId, class)
-		return
-	end
-
+-- Gets the whitelists that a player who's offline already has. The second argument of the callback is all of their data,
+-- or nil if they've never joined.
+local function GetSavedWhitelists(steamID64, whitelistType, callback)
 	local query = mysql:Select("ix_players")
-	query:Select("data")
-	query:Where("steamid", steamId)
-	query:Limit(1)
-	query:Callback(function(result)
-		if (istable(result) and #result > 0) then
-			local data = util.JSONToTable(result[1].data or "[]")
-			local class_whitelists = data.class_whitelists and data.class_whitelists[Schema.folder]
+		query:Select("data")
+		query:Where("steamid", steamID64)
+		query:Limit(1)
+		query:Callback(function(result)
+			local data = istable(result) and result[1] and (util.JSONToTable(result[1].data or "[]") or {})
+			local whitelists = data and data[whitelistTypes[whitelistType].dataKey]
 
-			if class_whitelists then
-				if class_whitelists["replika_stcr"] or class_whitelists["replika_star"] or class_whitelists["replika_klbr"] then
-					client:NotifyLocalized("protektorWhitelist")
-					return
-				end
-			end
-			WhitelistSteamid(this, client, steamId, class)
-		else
-			-- player hasnt been initialized yet but we have to check the queued whitelists
-			local query = mysql:Select("ix_queued_whitelists")
-			query:Select("index")
-			query:Where("type", "class")
-			query:Where("steamid", steamId)
-			query:Callback(function(result)
-				if (istable(result) and #result > 0) then
-					local numOfProtektors = 0
-					for k,v in pairs(result) do
-						if tonumber(v.index) == CLASS_REPLIKA_STCR
-						or tonumber(v.index) == CLASS_REPLIKA_STAR
-						or tonumber(v.index) == CLASS_REPLIKA_KLBR then
-							numOfProtektors = numOfProtektors + 1
-						end
-					end
+			callback(whitelists and whitelists[Schema.folder] or {}, data or nil)
+		end)
+	query:Execute()
+end
 
-					if numOfProtektors > 0 then
-						client:NotifyLocalized("protektorWhitelist")
-						return
-					end
-				end
+local function WhitelistSteamID(command, client, steamID64, whitelistType, info)
+	GetQueuedWhitelists(steamID64, whitelistType, function(queued)
+		if (queued[info.uniqueID]) then
+			NotifyClient(client, "alreadyInWhitelist")
+			return
+		end
 
-				WhitelistSteamid(this, client, steamId, class)
-			end)
+		local query = mysql:Insert("ix_queued_whitelists")
+			query:Insert("steamid", steamID64)
+			query:Insert("type", whitelistType)
+			query:Insert("index", info.index)
+			query:Insert("unique_id", info.uniqueID)
+		query:Execute()
+
+		NotifyWhitelist(command, client, steamID64, whitelistTypes[whitelistType].whitelistPhrase, info)
+	end)
+end
+
+-- Takes a whitelist from a player who's offline, whether they already have it or it's still queued.
+local function UnwhitelistSteamID(command, client, steamID64, whitelistType, info)
+	GetSavedWhitelists(steamID64, whitelistType, function(whitelists, data)
+		local bRemoved = false
+
+		if (whitelists[info.uniqueID]) then
+			whitelists[info.uniqueID] = nil
+			bRemoved = true
+
+			local query = mysql:Update("ix_players")
+				query:Update("data", util.TableToJSON(data))
+				query:Where("steamid", steamID64)
 			query:Execute()
 		end
+
+		GetQueuedWhitelists(steamID64, whitelistType, function(queued)
+			for _, v in ipairs(queued[info.uniqueID] or {}) do
+				bRemoved = true
+
+				local query = mysql:Delete("ix_queued_whitelists")
+					query:Where("whitelist_id", v)
+				query:Execute()
+			end
+
+			if (bRemoved) then
+				NotifyWhitelist(command, client, steamID64, whitelistTypes[whitelistType].unwhitelistPhrase, info)
+			else
+				NotifyClient(client, "noWhitelistInPlayerData")
+			end
+		end)
 	end)
-	query:Execute()
 end
 
-function WhitelistSteamid(this, client, steamId, class)
-	local query = mysql:Select("ix_queued_whitelists")
-	query:Select("index")
-	query:Where("index", class.index)
-	query:Where("type", "class")
-	query:Where("steamid", steamId)
-	query:Limit(1)
-	query:Callback(function(result)
-		if (istable(result) and #result > 0) then
-			client:NotifyLocalized("alreadyInWhitelist")
-			return
-		else
-			local insertQuery = mysql:Insert("ix_queued_whitelists")
-			insertQuery:Insert("steamid", steamId)
-			insertQuery:Insert("type", "class")
-			insertQuery:Insert("index", class.index)
-			insertQuery:Execute()
-
-			for _, v in player.Iterator() do
-				if (this:OnCheckAccess(v)) then
-					v:NotifyLocalized("class_whitelist", client:GetName(), steamId, L(class.name, v))
-				end
-			end
+-- Players can only be whitelisted for one Protektor class.
+local function HasOtherProtektor(whitelists, class)
+	for _, v in ipairs(ix.class.list) do
+		if (v.isProtektor and v.uniqueID != class.uniqueID and whitelists[v.uniqueID]) then
+			return true
 		end
+	end
+
+	return false
+end
+
+local function CheckProtektorPlayer(client, target, class, callback)
+	local whitelists = target:GetData("class_whitelists", {})[Schema.folder] or {}
+
+	if (class.isProtektor and HasOtherProtektor(whitelists, class)) then
+		NotifyClient(client, "protektorWhitelist")
+		return
+	end
+
+	callback()
+end
+
+local function CheckProtektorSteamID(client, steamID64, class, callback)
+	if (!class.isProtektor) then
+		callback()
+		return
+	end
+
+	GetSavedWhitelists(steamID64, "class", function(whitelists)
+		GetQueuedWhitelists(steamID64, "class", function(queued)
+			if (HasOtherProtektor(whitelists, class) or HasOtherProtektor(queued, class)) then
+				NotifyClient(client, "protektorWhitelist")
+				return
+			end
+
+			callback()
+		end)
 	end)
-	query:Execute()
 end
 
 ix.command.Add("Roll", {
@@ -637,8 +708,18 @@ do
 					local money = MoneySort(amount)
 
 					local addPos = 0
-					for k,v in pairs(money) do
-						local money = ix.currency.Spawn(client, (v.amount * v.value), angle_zero, v.mdl)
+					local remainder = 0
+					for k,v in ipairs(money) do
+						-- money entities only hold whole amounts, so add up the smaller coins until they make one
+						local value = v.amount * v.value + remainder
+						local whole = math.floor(value)
+						remainder = value - whole
+
+						if (whole < 1) then
+							continue
+						end
+
+						local money = ix.currency.Spawn(client, whole, angle_zero, v.mdl)
 						money.ixCharID = client:GetCharacter():GetID()
 						money.ixSteamID = client:SteamID()
 						money:SetPos(money:GetPos() + Vector(0, 0, addPos))
@@ -692,43 +773,17 @@ ix.command.Add("PlyWhitelistFaction", {
 					end
 				end
 			else
-				if !isValidSteamid(target) then
+				local steamID64 = ParseSteamID(target)
+
+				if (!steamID64) then
 					return "@invalidSteamID"
 				end
 
-				if (target:sub(1, 5) == "STEAM") then
-					target = util.SteamIDTo64(target)
-				end
-
-				if !isSignalisRPPlayerVerified(target) then
+				if (!IsSignalisRPPlayerVerified(steamID64)) then
 					return "@playedNotVerified"
 				end
 
-				local query = mysql:Select("ix_queued_whitelists")
-				query:Select("index")
-				query:Where("type", "faction")
-				query:Where("index", faction.index)
-				query:Where("steamid", target)
-				query:Limit(1)
-				query:Callback(function(result)
-					if (istable(result) and #result > 0) then
-						client:NotifyLocalized("alreadyInWhitelist")
-						return
-					else
-						local insertQuery = mysql:Insert("ix_queued_whitelists")
-						insertQuery:Insert("steamid", target)
-						insertQuery:Insert("type", "faction")
-						insertQuery:Insert("index", faction.index)
-						insertQuery:Execute()
-
-						for _, v in player.Iterator() do
-							if (self:OnCheckAccess(v)) then
-								v:NotifyLocalized("whitelist", client:GetName(), target, L(faction.name, v))
-							end
-						end
-					end
-				end)
-				query:Execute()
+				WhitelistSteamID(self, client, steamID64, "faction", faction)
 			end
 		else
 			return "@invalidFaction"
@@ -752,7 +807,7 @@ ix.command.Add("PlyWhitelistClass", {
 			return "@invalidArg", 2
 		end
 
-		local class = ix.class.list[name]
+		local class = ix.class.GetClass(name)
 		if (!class) then
 			for _, v in ipairs(ix.class.list) do
 				if (ix.util.StringMatches(L(v.name, client), name) or ix.util.StringMatches(v.uniqueID, name)) then
@@ -766,21 +821,23 @@ ix.command.Add("PlyWhitelistClass", {
 			local targetPlayer = ix.util.FindPlayer(target)
 
 			if IsValid(targetPlayer) then
-				checkProtektorWhitelists(self, client, targetPlayer, class)
+				CheckProtektorPlayer(client, targetPlayer, class, function()
+					WhitelistPlayer(self, client, targetPlayer, "class", class)
+				end)
 			else
-				if !isValidSteamid(target) then
+				local steamID64 = ParseSteamID(target)
+
+				if (!steamID64) then
 					return "@invalidSteamID"
 				end
 
-				if (target:sub(1, 5) == "STEAM") then
-					target = util.SteamIDTo64(target)
-				end
-
-				if !isSignalisRPPlayerVerified(target) then
+				if (!IsSignalisRPPlayerVerified(steamID64)) then
 					return "@playedNotVerified"
 				end
 
-				checkProtektorWhitelistsSteamid(self, client, target, class)
+				CheckProtektorSteamID(client, steamID64, class, function()
+					WhitelistSteamID(self, client, steamID64, "class", class)
+				end)
 			end
 		else
 			return "@invalidClass"
@@ -804,7 +861,7 @@ ix.command.Add("PlyForceWhitelistClass", {
 			return "@invalidArg", 2
 		end
 
-		local class = ix.class.list[name]
+		local class = ix.class.GetClass(name)
 		if (!class) then
 			for _, v in ipairs(ix.class.list) do
 				if (ix.util.StringMatches(L(v.name, client), name) or ix.util.StringMatches(v.uniqueID, name)) then
@@ -818,21 +875,19 @@ ix.command.Add("PlyForceWhitelistClass", {
 			local targetPlayer = ix.util.FindPlayer(target)
 
 			if IsValid(targetPlayer) then
-				WhitelistPlayer(self, client, targetPlayer, class)
+				WhitelistPlayer(self, client, targetPlayer, "class", class)
 			else
-				if !isValidSteamid(target) then
+				local steamID64 = ParseSteamID(target)
+
+				if (!steamID64) then
 					return "@invalidSteamID"
 				end
 
-				if (target:sub(1, 5) == "STEAM") then
-					target = util.SteamIDTo64(target)
-				end
-
-				if !isSignalisRPPlayerVerified(target) then
+				if (!IsSignalisRPPlayerVerified(steamID64)) then
 					return "@playedNotVerified"
 				end
-				
-				WhitelistSteamid(self, client, target, class)
+
+				WhitelistSteamID(self, client, steamID64, "class", class)
 			end
 		else
 			return "@invalidClass"
@@ -888,77 +943,18 @@ ix.command.Add("PlyUnwhitelistFaction", {
 		if (faction) then
 			local targetPlayer = ix.util.FindPlayer(target)
 
-			if (IsValid(targetPlayer) and targetPlayer:SetWhitelisted(faction.index, false)) then
-				for _, v in player.Iterator() do
-					if (self:OnCheckAccess(v) or v == targetPlayer) then
-						v:NotifyLocalized("unwhitelist", client:GetName(), targetPlayer:GetName(), L(faction.name, v))
-					end
+			if (IsValid(targetPlayer)) then
+				if (targetPlayer:SetWhitelisted(faction.index, false)) then
+					NotifyWhitelist(self, client, targetPlayer, "unwhitelist", faction)
 				end
 			else
-				-- checking player data
-				local steamID64 = util.SteamIDTo64(target)
-				local query = mysql:Select("ix_players")
-				query:Select("data")
-				query:Where("steamid", steamID64)
-				query:Limit(1)
-				query:Callback(function(result)
-					if (istable(result) and #result > 0) then
-						local data = util.JSONToTable(result[1].data or "[]")
-						local whitelists = data.whitelists and data.whitelists[Schema.folder]
+				local steamID64 = ParseSteamID(target)
 
-						if (!whitelists or !whitelists[faction.uniqueID]) then
-							client:NotifyLocalized("noWhitelistInPlayerData")
-							return
-						end
+				if (!steamID64) then
+					return "@invalidSteamID"
+				end
 
-						whitelists[faction.uniqueID] = nil
-
-						local updateQuery = mysql:Update("ix_players")
-							updateQuery:Update("data", util.TableToJSON(data))
-							updateQuery:Where("steamid", steamID64)
-						updateQuery:Execute()
-
-						for _, v in player.Iterator() do
-							if (self:OnCheckAccess(v)) then
-								v:NotifyLocalized("unwhitelist", client:GetName(), target, L(faction.name, v))
-							end
-						end
-					else
-						client:NotifyLocalized("noWhitelistInPlayerData")
-					end
-				end)
-				query:Execute()
-
-				print("checking queued whitelists for ", target)
-
-				-- also check queued whitelists
-				local queryQueued = mysql:Select("ix_queued_whitelists")
-				queryQueued:Select("index")
-				queryQueued:Where("type", "faction")
-				queryQueued:Where("steamid", target)
-				queryQueued:Callback(function(result)
-					if (istable(result) and #result > 0) then
-						for k,v in pairs(result) do
-							if tonumber(v.index) == faction.index then
-								-- delete the queued whitelist
-								local deleteQuery = mysql:Delete("ix_queued_whitelists")
-								deleteQuery:Where("type", "faction")
-								deleteQuery:Where("steamid", target)
-								deleteQuery:Where("index", faction.index)
-								deleteQuery:Execute()
-
-								for _, v in player.Iterator() do
-									if (self:OnCheckAccess(v)) then
-										v:NotifyLocalized("unwhitelist", client:GetName(), target, L(faction.name, v))
-									end
-								end
-								return
-							end
-						end
-					end
-					client:NotifyLocalized("noWhitelistInQueued")
-				end)
-				queryQueued:Execute()
+				UnwhitelistSteamID(self, client, steamID64, "faction", faction)
 			end
 		else
 			return "@invalidFaction"
@@ -975,7 +971,7 @@ ix.command.Add("PlyUnwhitelistClass", {
 		ix.type.text
 	},
 	OnRun = function(self, client, target, name)
-		local class = ix.faction.teams[name]
+		local class = ix.class.GetClass(name)
 
 		if (!class) then
 			for _, v in ipairs(ix.class.list) do
@@ -989,74 +985,18 @@ ix.command.Add("PlyUnwhitelistClass", {
 		if (class) then
 			local targetPlayer = ix.util.FindPlayer(target)
 
-			if (IsValid(targetPlayer) and targetPlayer:SetClassWhitelisted(class.index, false)) then
-				for _, v in ipairs(player.GetAll()) do
-					if (self:OnCheckAccess(v) or v == targetPlayer) then
-						v:NotifyLocalized("class_unwhitelist", client:GetName(), targetPlayer:GetName(), L(class.name, v))
-					end
+			if (IsValid(targetPlayer)) then
+				if (targetPlayer:SetClassWhitelisted(class.index, false)) then
+					NotifyWhitelist(self, client, targetPlayer, "class_unwhitelist", class)
 				end
 			else
-				local steamID64 = util.SteamIDTo64(target)
-				local query = mysql:Select("ix_players")
-				query:Select("data")
-				query:Where("steamid", steamID64)
-				query:Limit(1)
-				query:Callback(function(result)
-					if (istable(result) and #result > 0) then
-						local data = util.JSONToTable(result[1].data or "[]")
-						local class_whitelists = data.class_whitelists and data.class_whitelists[Schema.folder]
+				local steamID64 = ParseSteamID(target)
 
-						if (!class_whitelists or !class_whitelists[class.uniqueID]) then
-							client:NotifyLocalized("noWhitelistInPlayerData")
-							return
-						end
+				if (!steamID64) then
+					return "@invalidSteamID"
+				end
 
-						class_whitelists[class.uniqueID] = nil
-
-						local updateQuery = mysql:Update("ix_players")
-						updateQuery:Update("data", util.TableToJSON(data))
-						updateQuery:Where("steamid", steamID64)
-						updateQuery:Execute()
-
-						for _, v in ipairs(player.GetAll()) do
-							if (self:OnCheckAccess(v)) then
-								v:NotifyLocalized("class_unwhitelist", client:GetName(), target, L(class.name, v))
-							end
-						end
-					else
-						client:NotifyLocalized("noWhitelistInPlayerData")
-					end
-				end)
-				query:Execute()
-
-				-- also check queued whitelists
-				local queryQueued = mysql:Select("ix_queued_whitelists")
-				queryQueued:Select("index")
-				queryQueued:Where("type", "class")
-				queryQueued:Where("steamid", target)
-				queryQueued:Callback(function(result)
-					if (istable(result) and #result > 0) then
-						for k,v in pairs(result) do
-							if tonumber(v.index) == class.index then
-								-- delete the queued whitelist
-								local deleteQuery = mysql:Delete("ix_queued_whitelists")
-								deleteQuery:Where("type", "class")
-								deleteQuery:Where("steamid", target)
-								deleteQuery:Where("index", class.index)
-								deleteQuery:Execute()
-
-								for _, v in player.Iterator() do
-									if (self:OnCheckAccess(v)) then
-										v:NotifyLocalized("class_unwhitelist", client:GetName(), target, L(class.name, v))
-									end
-								end
-								return
-							end
-						end
-					end
-					client:NotifyLocalized("noWhitelistInQueued")
-				end)
-				queryQueued:Execute()
+				UnwhitelistSteamID(self, client, steamID64, "class", class)
 			end
 		else
 			return "@invalidClass"
@@ -1084,12 +1024,9 @@ ix.command.Add("CharFallOver", {
 
 ix.command.Add("BecomeClass", {
 	description = "@cmdBecomeClass",
+	adminOnly = true,
 	arguments = ix.type.text,
 	OnRun = function(self, client, class)
-		if client:IsAdmin() then
-			return "@noPerm"
-		end
-
 		local character = client:GetCharacter()
 
 		if (character) then

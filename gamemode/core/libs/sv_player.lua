@@ -7,21 +7,41 @@ do
 
 	function playerMeta:LoadQueuedWhitelists()
 		local queryWhitelist = mysql:Select("ix_queued_whitelists")
+		queryWhitelist:Select("whitelist_id")
 		queryWhitelist:Select("index")
+		queryWhitelist:Select("unique_id")
 		queryWhitelist:Select("type")
 		queryWhitelist:Where("steamid", self:SteamID64())
 		queryWhitelist:Callback(function(result)
 			if (IsValid(self) and istable(result) and #result > 0) then
-				for k,v in pairs(result) do
-					if (v.index and v.type) then
-						if v.type == "faction" then
-							self:SetWhitelisted(tonumber(v.index), true)
-						elseif v.type == "class" then
-							self:SetClassWhitelisted(tonumber(v.index), true)
+				for _, v in ipairs(result) do
+					local index = tonumber(v.index)
+
+					-- older rows only have the index
+					if (v.unique_id and v.unique_id != "" and v.unique_id != "NULL") then
+						local info
+
+						if (v.type == "faction") then
+							info = ix.faction.teams[v.unique_id]
+						else
+							info = ix.class.GetClass(v.unique_id)
 						end
 
+						index = info and info.index
+					end
+
+					local bSuccess = false
+
+					if (index and v.type == "faction") then
+						bSuccess = self:SetWhitelisted(index, true)
+					elseif (index and v.type == "class") then
+						bSuccess = self:SetClassWhitelisted(index, true)
+					end
+
+					-- keep it if the faction or class doesn't exist right now
+					if (bSuccess) then
 						local deleteQuery = mysql:Delete("ix_queued_whitelists")
-						deleteQuery:Where("index", class)
+							deleteQuery:Where("whitelist_id", v.whitelist_id)
 						deleteQuery:Execute()
 					end
 				end

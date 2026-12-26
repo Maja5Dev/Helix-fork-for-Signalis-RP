@@ -218,30 +218,22 @@ end
 -- @number h The `Item`'s height.
 -- @item[opt=nil] item2 An `Item`, if any, to ignore when searching.
 function META:CanItemFit(x, y, w, h, item2)
-	local canFit = true
+	-- the whole item has to be inside of the grid
+	if (x < 1 or y < 1 or x + w - 1 > self.w or y + h - 1 > self.h) then
+		return false
+	end
 
 	for x2 = 0, w - 1 do
 		for y2 = 0, h - 1 do
 			local item = (self.slots[x + x2] or {})[y + y2]
 
-			if ((x + x2) > self.w or item) then
-				if (item2) then
-					if (item and item.id == item2.id) then
-						continue
-					end
-				end
-
-				canFit = false
-				break
+			if (item and !(item2 and item.id == item2.id)) then
+				return false
 			end
-		end
-
-		if (!canFit) then
-			break
 		end
 	end
 
-	return canFit
+	return true
 end
 
 
@@ -590,7 +582,7 @@ function META:GetBags()
 	for _, v in pairs(self.slots) do
 		for _, v2 in pairs(v) do
 			if (istable(v2) and v2.data) then
-				local isBag = (((v2.base == "base_bags" || v2.base == "sh_containers") or v2.isBag) and v2.data.id)
+				local isBag = (((v2.base == "base_bags" || v2.base == "base_containers") or v2.isBag) and v2.data.id)
 
 				if (!table.HasValue(invs, isBag)) then
 					if (isBag and isBag != self:GetID()) then

@@ -592,7 +592,7 @@ do
 				return
 			end
 
-			if (!inventory:OnCheckAccess(client)) then
+			if (!inventory or !inventory:OnCheckAccess(client)) then
 				return
 			end
 
@@ -710,8 +710,8 @@ do
 			if (character) then
 				local inventory = ix.item.inventories[invID]
 
-				if (!inventory or inventory == nil) then
-					inventory:Sync(client)
+				if (!inventory or !inventory.GetItemAt) then
+					return
 				end
 
 				if ((inventory.owner and inventory.owner == character:GetID()) or inventory:OnCheckAccess(client)) then
@@ -721,8 +721,13 @@ do
 						if (newInvID and invID != newInvID) then
 							local inventory2 = ix.item.inventories[newInvID]
 
-							if (inventory2) then
-								local bStatus, error = item:Transfer(newInvID, x, y, client)
+							-- dropping goes through ixInventoryAction, so the world isn't a valid destination here
+							if (inventory2 and newInvID != 0) then
+								local bStatus, error = false, "notAllowed"
+
+								if ((inventory2.owner and inventory2.owner == character:GetID()) or inventory2:OnCheckAccess(client)) then
+									bStatus, error = item:Transfer(newInvID, x, y, client)
+								end
 
 								if (!bStatus) then
 									NetworkInventoryMove(
@@ -737,18 +742,19 @@ do
 						end
 
 						if (inventory:CanItemFit(x, y, item.width, item.height, item)) then
-							item.gridX = x
-							item.gridY = y
-
+							-- the client can send any slot of the item, so clear the ones that it's really in
 							for x2 = 0, item.width - 1 do
 								for y2 = 0, item.height - 1 do
-									local previousX = inventory.slots[oldX + x2]
+									local previousX = inventory.slots[item.gridX + x2]
 
-									if (previousX) then
-										previousX[oldY + y2] = nil
+									if (previousX and previousX[item.gridY + y2] == item) then
+										previousX[item.gridY + y2] = nil
 									end
 								end
 							end
+
+							item.gridX = x
+							item.gridY = y
 
 							for x2 = 0, item.width - 1 do
 								for y2 = 0, item.height - 1 do

@@ -117,10 +117,19 @@ function ix.class.CanSwitchTo(client, class)
 		return false, "same class request"
 	end
 
+	if (!info.availableByDefault and !client:HasClassWhitelist(class)) then
+		return false, "not whitelisted"
+	end
+
 	if (info.limit > 0) then
 		if (#ix.class.GetPlayers(info.index) >= info.limit) then
 			return false, "class is full"
 		end
+	end
+
+	-- Only asked on the server, schemas return false on the client to hide classes from the menu.
+	if (SERVER and hook.Run("CanPlayerJoinClass", client, class, info) == false) then
+		return false
 	end
 
 	-- See if the class allows the player to join it.
@@ -210,16 +219,17 @@ if (SERVER) then
 			end
 		end
 
-		self:JoinClass(goClass)
-
-		hook.Run("PlayerJoinedClass", client, goClass)
+		-- JoinClass runs the PlayerJoinedClass hook itself
+		if (goClass) then
+			self:JoinClass(goClass)
+		end
 	end
 
 	function GM:PlayerJoinedClass(client, class, oldClass)
 		local info = ix.class.list[class]
 		local info2 = ix.class.list[oldClass]
 
-		if (info.OnSet) then
+		if (info and info.OnSet) then
 			info:OnSet(client)
 		end
 

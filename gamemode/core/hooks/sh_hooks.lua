@@ -588,7 +588,8 @@ function GM:CanTransferItem(itemObject, curInv, inventory)
 						end
 					end
 	
-					if !acceptable and istable(v.AcceptableBases) then
+					-- items without a base only fit by category or unique ID
+					if !acceptable and istable(v.AcceptableBases) and itemObject.base then
 						for k2, v2 in pairs(v.AcceptableBases) do
 							if string.lower(itemObject.base) == string.lower(k2) then
 								if v2 then
@@ -666,7 +667,6 @@ function GM:CanTransferItem(itemObject, curInv, inventory)
 					owner:NotifyLocalized("equippedBag")
 				end
 
-				print("equippedBag")
 				return false
 			end
 		end

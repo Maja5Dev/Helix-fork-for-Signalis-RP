@@ -125,6 +125,11 @@ function ix.db.LoadTables()
 		query:Insert("columns", util.TableToJSON({}))
 	query:Execute()
 
+	query = mysql:InsertIgnore("ix_schema")
+		query:Insert("table", "ix_queued_whitelists")
+		query:Insert("columns", util.TableToJSON({}))
+	query:Execute()
+
 	-- load schema from database
 	query = mysql:Select("ix_schema")
 		query:Callback(function(result)
@@ -141,11 +146,16 @@ function ix.db.LoadTables()
 				local entry = ix.db.schemaQueue[i]
 				ix.db.InsertSchema(entry[1], entry[2], entry[3])
 			end
+
+			ix.char.LoadNames()
 		end)
 	query:Execute()
 
 	hook.Run("OnLoadDatabaseTables")
 end
+
+-- Whitelists used to be queued by index only, which changes when factions or classes are added or removed.
+ix.db.AddToSchema("ix_queued_whitelists", "unique_id", ix.type.string)
 
 function ix.db.WipeTables(callback)
 	local query
@@ -160,6 +170,9 @@ function ix.db.WipeTables(callback)
 	query:Execute()
 
 	query = mysql:Drop("ix_items")
+	query:Execute()
+
+	query = mysql:Drop("ix_queued_whitelists")
 	query:Execute()
 
 	query = mysql:Drop("ix_players")

@@ -27,6 +27,42 @@ function ix.attributes.LoadFromDir(directory)
 	end
 end
 
+-- Attributes can define these values as a number, or as a function that gets the class.
+local function GetClassValue(value, class)
+	if (isfunction(value)) then
+		value = class and value(class)
+	end
+
+	return tonumber(value)
+end
+
+--- Returns the level that new characters of a class have in an attribute.
+-- @realm shared
+-- @tab attribute Attribute table
+-- @tab class Class table
+-- @treturn number Starting level
+function ix.attributes.GetStartingValue(attribute, class)
+	return GetClassValue(attribute.defaultValue, class) or 0
+end
+
+--- Returns the lowest level that a class can have in an attribute.
+-- @realm shared
+-- @tab attribute Attribute table
+-- @tab class Class table
+-- @treturn number Minimum level
+function ix.attributes.GetMinimum(attribute, class)
+	return GetClassValue(attribute.minValue, class) or tonumber(attribute.minPossibleValue) or 0
+end
+
+--- Returns the highest level that a class can have in an attribute.
+-- @realm shared
+-- @tab attribute Attribute table
+-- @tab class Class table
+-- @treturn number Maximum level
+function ix.attributes.GetMaximum(attribute, class)
+	return GetClassValue(attribute.maxValue, class) or tonumber(attribute.maxPossibleValue) or ix.config.Get("maxAttributes", 100)
+end
+
 function ix.attributes.Setup(client)
 	local character = client:GetCharacter()
 
@@ -58,15 +94,11 @@ do
 			if (attribute) then
 				local attrib = self:GetAttributes()
 
-				local maxValue = 10
-				if isfunction(attribute.maxValue) then
-					maxValue = attribute.maxValue(self)
+				local current = attrib[key] or 0
+				local maxValue = ix.attributes.GetMaximum(attribute, ix.class.list[self:GetClass()])
 
-				elseif isstring(attribute.maxValue) then
-					maxValue = attribute.maxValue
-				end
-
-				attrib[key] = math.min((attrib[key] or 0) + value, maxValue or ix.config.Get("maxAttributes", 100))
+				-- don't take away levels above the limit, staff could have set them
+				attrib[key] = math.min(current + value, math.max(current, maxValue))
 
 				if (IsValid(client)) then
 					net.Start("ixAttributeUpdate")
