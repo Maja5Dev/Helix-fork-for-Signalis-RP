@@ -390,6 +390,7 @@ LANGUAGE = {
 	optChatOutline = "Outline chat text",
 	optdChatOutline = "Draws an outline around the chat text, rather than a drop shadow. Enable this if you are having trouble reading text.",
 	optShowOOCNicknames = "Show nicknames in OOC chat",
+	optdShowOOCNicknames = "Shows the Steam name next to the character's name in OOC chat.",
 
 	cmdRoll = "Rolls a number between 0 and the specified number.",
 	cmdPM = "Sends a private message to someone.",
@@ -465,6 +466,7 @@ LANGUAGE = {
 	nameHint = "Don't set nicknames here.",
 	alreadyInWhitelist = "This steamid is already whitelisted",
 	cmdPlyWhitelistClass = "Allows someone to create a character in the specified class.",
+	cmdPlyUnwhitelistClass = "Disallows someone to create a character in the specified class.",
 	cmdPlyWhitelistClassSteamid64 = "Allows someone to create a character in the specified class (finds played by steamid64).",
 	whitelistAdded = "Whitelisted successfully.",
 	class_whitelist = "%s has whitelisted %s for the %s class.",

@@ -44,10 +44,6 @@ if (CLIENT) then
 		category = "general"
 	})
 
-	ix.option.Add("showIntro", ix.type.bool, true, {
-		category = "general"
-	})
-
 	ix.option.Add("showOOCNicknames", ix.type.bool, true, {
 		category = "chat"
 	})

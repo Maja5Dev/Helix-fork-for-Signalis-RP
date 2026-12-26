@@ -7,6 +7,11 @@ if (SERVER) then
 	local L = Format
 
 	local function PlyName(client)
+		-- things can still happen to characters whose player has left
+		if (!IsValid(client)) then
+			return "Unknown player"
+		end
+
 		if client:SteamName() == client:Name() then
 			return client:Name() .. " (" .. client:SteamID64() .. ")"
 		else
@@ -125,11 +130,11 @@ if (SERVER) then
 	end, FLAG_SUCCESS)
 
 	ix.log.AddType("inventoryAdd", function(client, characterName, itemName, itemID)
-		return L("%s has gained a '%s' #%d.", PlyName(client), itemName, itemID)
+		return L("%s has gained a '%s' #%d.", IsValid(client) and PlyName(client) or characterName, itemName, itemID)
 	end, FLAG_WARNING)
 
 	ix.log.AddType("inventoryRemove", function(client, characterName, itemName, itemID)
-		return L("%s has lost a '%s' #%d.", PlyName(client), itemName, itemID)
+		return L("%s has lost a '%s' #%d.", IsValid(client) and PlyName(client) or characterName, itemName, itemID)
 	end, FLAG_WARNING)
 
 	ix.log.AddType("storageMoneyTake", function(client, entity, amount, total)

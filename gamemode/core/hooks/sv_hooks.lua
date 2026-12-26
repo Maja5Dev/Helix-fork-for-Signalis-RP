@@ -7,16 +7,19 @@ function GM:PlayerInitialSpawn(client)
 	if (client:IsBot()) then
 		local botID = os.time() + client:EntIndex()
 		
-		local faction_index = math.random(1, table.Count(ix.faction.indices))
-		local class_index = math.random(1, table.Count(ix.class.list))
+		local class = table.Random(ix.class.list)
+		local faction = class and ix.faction.indices[class.faction]
+		local model = class and table.Random(class:GetModels(client))
 
-		local faction = ix.faction.indices[faction_index]
-		local class = ix.class.indices[class_index]
+		if (istable(model)) then
+			model = model.mdl
+		end
 
 		local character = ix.char.New({
 			name = client:Name(),
 			faction = faction and faction.uniqueID or "unknown",
-			model = faction and table.Random(class:GetModels(client)) or "models/gman.mdl"
+			class = class and class.uniqueID or "unknown",
+			model = model or "models/gman.mdl"
 		}, botID, client, client:SteamID64())
 		character.isBot = true
 
@@ -535,10 +538,8 @@ function GM:PlayerLoadout(client)
 			jump_mul = class.jump_power
 		end
 
-		local health = character:GetData("health", client:GetMaxHealth())
-		if (class and class.health) then
-			health = class.health
-		end
+		local maxHealth = class and class.health or 100
+		local health = math.Clamp(character:GetData("health", maxHealth), 1, maxHealth)
 
 		client.thirst = character:GetData("thirst", client:GetMaxThirst())
 		client.hunger = character:GetData("hunger", client:GetMaxHunger())
@@ -563,7 +564,7 @@ function GM:PlayerLoadout(client)
 		client:SetJumpPower(math.Round(ix.config.Get("jumpPower") * jump_mul))
 		
 		client:SetHealth(health)
-		client:SetMaxHealth(health)
+		client:SetMaxHealth(maxHealth)
 
 		local faction = ix.faction.indices[client:Team()]
 
@@ -665,6 +666,15 @@ function GM:DoPlayerDeath(client, attacker, damageinfo)
 	client:SetAction("@respawning", ix.config.Get("spawnTime", 5))
 end
 
+-- Saves the needs that PlayerLoadout restores.
+local function SaveNeeds(client, character)
+	character:SetData("thirst", client.thirst or nil)
+	character:SetData("hunger", client.hunger or nil)
+	character:SetData("sleepiness", client.sleepiness or nil)
+	character:SetData("infectionProgress", client.infectionProgress or nil)
+	character:SetData("asymptomatic", client.asymptomatic or nil)
+end
+
 function GM:PlayerDeath(client, inflictor, attacker)
 	local character = client:GetCharacter()
 
@@ -682,6 +692,9 @@ function GM:PlayerDeath(client, inflictor, attacker)
 		client:SetNetVar("deathTime", CurTime() + ix.config.Get("spawnTime", 5))
 
 		character:SetData("health", nil)
+
+		-- PlayerLoadout reads these again on respawn, and the last save could be minutes old
+		SaveNeeds(client, character)
 
 		local deathSound = hook.Run("GetPlayerDeathSound", client)
 
@@ -919,9 +932,23 @@ end
 function GM:PreCleanupMap()
 	hook.Run("SaveData")
 	hook.Run("PersistenceSave")
+
+	-- everything was just saved and gets loaded again after the cleanup, so removing it now shouldn't delete it from the
+	-- database or save again without it
+	ix.shuttingDown = true
+
+	for _, class in ipairs({"ix_item", "ix_container"}) do
+		for _, v in ipairs(ents.FindByClass(class)) do
+			if (!v.bTemporary) then
+				v.ixIsSafe = true
+			end
+		end
+	end
 end
 
 function GM:PostCleanupMap()
+	ix.shuttingDown = false
+
 	ix.plugin.RunLoadData()
 end
 
@@ -935,11 +962,7 @@ function GM:CharacterPreSave(character)
 	end
 
 	character:SetData("health", client:Alive() and client:Health() or nil)
-	character:SetData("thirst", client.thirst or nil)
-	character:SetData("hunger", client.hunger or nil)
-	character:SetData("sleepiness", client.sleepiness or nil)
-	character:SetData("infectionProgress", client.infectionProgress or nil)
-	character:SetData("asymptomatic", client.asymptomatic or nil)
+	SaveNeeds(client, character)
 end
 
 timer.Create("ixLifeGuard", 1, 0, function()

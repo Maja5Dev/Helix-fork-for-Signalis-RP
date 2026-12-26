@@ -36,7 +36,50 @@ ix.char.cache = ix.char.cache or {}
 
 ix.util.Include("helix/gamemode/core/meta/sh_character.lua")
 
+--- Checks if any character already has the given name. The server also knows the characters that haven't been loaded yet.
+-- @realm shared
+-- @string name Name to look for
+-- @treturn bool Whether or not a character has this name
+function ix.char.IsNameInUse(name)
+	for _, v in pairs(ix.char.loaded) do
+		-- ix.char.New adds an invisible character after each #
+		if (v.vars.name and v.vars.name:gsub("#\226\128\139", "#") == name) then
+			return true
+		end
+	end
+
+	if (SERVER) then
+		for id, v in pairs(ix.char.names) do
+			-- a loaded character could have been renamed since
+			if (v == name and !ix.char.loaded[id]) then
+				return true
+			end
+		end
+	end
+
+	return false
+end
+
 if (SERVER) then
+	-- Names of every character in the database by ID, so new names can be checked without a query.
+	ix.char.names = ix.char.names or {}
+
+	--- Loads the names of all characters.
+	-- @realm server
+	-- @internal
+	function ix.char.LoadNames()
+		local query = mysql:Select("ix_characters")
+			query:Select("id")
+			query:Select("name")
+			query:Where("schema", Schema.folder)
+			query:Callback(function(result)
+				for _, v in ipairs(result or {}) do
+					ix.char.names[tonumber(v.id)] = v.name
+				end
+			end)
+		query:Execute()
+	end
+
 	--- Creates a character object with its assigned properties and saves it to the database.
 	-- @realm server
 	-- @tab data Properties to assign to this character. If fields are missing from the table, then it will use the default
@@ -79,6 +122,7 @@ if (SERVER) then
 						inventory:SetOwner(lastID)
 
 						ix.char.loaded[lastID] = character
+						ix.char.names[lastID] = data.name
 						table.insert(ix.char.cache[data.steamID], lastID)
 
 						if (callback) then
@@ -350,10 +394,8 @@ do
 				return false, "nameMaxLen", maxLength
 			end
 
-			for _, char in pairs(ix.char.loaded) do
-				if char.vars.name == value then
-					return false, "nameInUse"
-				end
+			if (ix.char.IsNameInUse(value)) then
+				return false, "nameInUse"
 			end
 
 			return hook.Run("GetDefaultCharacterName", client, payload, value) or value:utf8sub(1, 70)
@@ -735,25 +777,24 @@ do
 			end
 		end,
 		OnGet = function(self, default)
-			local class = ix.class.list[self.vars.class]
+			-- vars.class holds the unique ID, everything that uses classes expects the index
+			local class = ix.class.GetClass(self.vars.class)
 
-			return class and class.uniqueID or 0
+			return class and class.index or 0
 		end,
 		OnValidate = function(self, index, data, client)
-			for k,v in pairs(ix.class.list) do
-				if k == index then
-					if v.availableByDefault then
-						return true
-					end
-					break
-				end
+			local class = ix.class.list[index]
+
+			if (!class or class.faction != data.faction) then
+				return false, "invalid", "class"
 			end
 
-			if (index and client:HasClassWhitelist(index)) then
-				return true
+			-- return the index so that it stays in the payload for the other variables
+			if (class.availableByDefault or client:HasClassWhitelist(index)) then
+				return index
 			end
 
-			return false
+			return false, "noWhitelist"
 		end,
 		OnAdjust = function(self, client, data, value, newData)
 			newData.class = ix.class.list[value].uniqueID
@@ -807,20 +848,18 @@ do
 			return faction and faction.index or 0
 		end,
 		OnValidate = function(self, index, data, client)
-			for k,v in pairs(ix.faction.indices) do
-				if k == index then
-					if v.availableByDefault then
-						return true
-					end
-					break
-				end
+			local faction = ix.faction.indices[index]
+
+			if (!faction) then
+				return false, "invalid", "faction"
 			end
 
-			if (index and client:HasWhitelist(index)) then
-				return true
+			-- return the index so that it stays in the payload for the other variables
+			if (faction.availableByDefault or client:HasWhitelist(index)) then
+				return index
 			end
 
-			return false
+			return false, "noWhitelist"
 		end,
 		OnAdjust = function(self, client, data, value, newData)
 			newData.faction = ix.faction.indices[value].uniqueID
@@ -840,14 +879,8 @@ do
 
 			if class and class.remove_attributes == true then
 				payload.attributes = {}
-				for k, v in SortedPairsByMemberValue(ix.attributes.list, "name") do
-					if isstring(v.defaultValue) then
-						startingValue = v.defaultValue
-
-					elseif isfunction(v.defaultValue) then
-						startingValue = v.defaultValue(class)
-					end
-					payload.attributes[k] = startingValue
+				for k, v in pairs(ix.attributes.list) do
+					payload.attributes[k] = ix.attributes.GetStartingValue(v, class)
 				end
 				return
 			end
@@ -925,8 +958,9 @@ do
 				bar:DockMargin(2, 2, 2, 2)
 				bar:SetText(L(v.name))
 				bar.OnChanged = function(this, difference)
-					if ((total + difference) > maxValue)
-					or ((total + difference) < minValue) then
+					local newValue = payload.attributes[k] + difference
+
+					if ((total + difference) > maximum or newValue > maxValue or newValue < minValue) then
 						return false
 					end
 
@@ -947,21 +981,51 @@ do
 			return attributes
 		end,
 		OnValidate = function(self, value, data, client)
-			if (value != nil) then
-				if (istable(value)) then
-					local count = 0
+			local class = ix.class.list[data.class]
 
-					for _, v in pairs(value) do
-						count = count + v
-					end
+			if (!class) then
+				return false, "invalid", "class"
+			end
 
-					if (count > (hook.Run("GetDefaultAttributePoints", client, count) or 10)) then
-						return false, "unknownError"
-					end
-				else
+			local result = {}
+
+			-- the player can't choose these, so don't use what the client sent
+			if (class.remove_attributes or value == nil) then
+				for k, v in pairs(ix.attributes.list) do
+					result[k] = ix.attributes.GetStartingValue(v, class)
+				end
+
+				return result
+			end
+
+			if (!istable(value)) then
+				return false, "unknownError"
+			end
+
+			local count = 0
+
+			for k, v in pairs(ix.attributes.list) do
+				local level = value[k]
+
+				if (level == nil) then
+					level = ix.attributes.GetStartingValue(v, class)
+				end
+
+				-- the last check is for nan, which passes every other comparison
+				if (!isnumber(level) or level < ix.attributes.GetMinimum(v, class)
+				or level > ix.attributes.GetMaximum(v, class) or level != level) then
 					return false, "unknownError"
 				end
+
+				result[k] = level
+				count = count + level
 			end
+
+			if (count > (hook.Run("GetDefaultAttributePoints", client, data) or 10)) then
+				return false, "unknownError"
+			end
+
+			return result
 		end,
 		ShouldDisplay = function(self, container, payload)
 			return !table.IsEmpty(ix.attributes.list)
@@ -1266,7 +1330,7 @@ do
 						table.remove(result, 1)
 
 						net.Start("ixCharacterAuthFailed")
-							net.WriteString(fault)
+							net.WriteString(fault or "unknownError")
 							net.WriteTable(result)
 						net.Send(client)
 
@@ -1322,6 +1386,7 @@ do
 
 				hook.Run("PreCharacterDeleted", client, character)
 				ix.char.loaded[id] = nil
+				ix.char.names[id] = nil
 
 				net.Start("ixCharacterDelete")
 					net.WriteUInt(id, 32)
