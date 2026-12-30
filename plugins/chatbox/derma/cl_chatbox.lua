@@ -33,6 +33,22 @@ local PANEL = {}
 AccessorFunc(PANEL, "fadeDelay", "FadeDelay", FORCE_NUMBER)
 AccessorFunc(PANEL, "fadeDuration", "FadeDuration", FORCE_NUMBER)
 
+local function UpdateMarkup(panel, text, width)
+	local markup = ix.markup.Parse(text, math.max(width or 1, 1))
+
+	if (!markup) then
+		panel.markup = nil
+		panel:SetTall(0)
+		return false
+	end
+
+	markup.onDrawText = PaintMarkupOverride
+	panel.markup = markup
+	panel:SetTall(markup:GetHeight())
+
+	return true
+end
+
 function PANEL:Init()
 	self.text = ""
 	self.alpha = 255
@@ -43,10 +59,9 @@ end
 function PANEL:SetMarkup(text)
 	self.text = text
 
-	self.markup = ix.markup.Parse(self.text, self:GetWide())
-	self.markup.onDrawText = PaintMarkupOverride
-
-	self:SetTall(self.markup:GetHeight())
+	if (!UpdateMarkup(self, self.text, self:GetWide())) then
+		return
+	end
 
 	timer.Simple(self.fadeDelay, function()
 		if (!IsValid(self)) then
@@ -61,18 +76,24 @@ function PANEL:SetMarkup(text)
 end
 
 function PANEL:PerformLayout(width, height)
+	if (!self.markup) then
+		UpdateMarkup(self, self.text, width)
+		return
+	end
+
 	if ((IsValid(ix.gui.chat) and ix.gui.chat.bSizing) or width == self.markup:GetWidth()) then
 		return
 	end
 
-	self.markup = ix.markup.Parse(self.text, width)
-	self.markup.onDrawText = PaintMarkupOverride
-
-	self:SetTall(self.markup:GetHeight())
+	UpdateMarkup(self, self.text, width)
 end
 
 function PANEL:Paint(width, height)
 	local newAlpha
+
+	if (!self.markup) then
+		return
+	end
 
 	-- we'll want to hide the chat while some important menus are open
 	if (IsValid(ix.gui.characterMenu)) then

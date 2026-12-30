@@ -26,10 +26,45 @@ ITEM.bodyGroups = {
 	["blade"] = 1,
 	["bladeblur"] = 1
 }
+
+-- The Maya models all have the same bodygroups with other names, this is used on them instead. They're 0 when unequipped.
+ITEM.mayaGroups = {["Headgear"] = 1}
 ]]--
 
+function ITEM:GetMayaGroups(client)
+	return client:GetModel():lower():find("models/maya/", 1, true) and self.mayaGroups
+end
+
+-- Whether it only changes a few bodygroups and knows how to put them back. The rest is the character's hair, clothes and other
+-- outfits, which it has to leave alone.
+function ITEM:HasOwnBodygroups(client)
+	return (self:GetMayaGroups(client) or self.bodyGroupsUnequipped) and !self.replacement and !self.replacements
+		and !isfunction(self.OnGetReplacement)
+end
+
+-- so the character still looks the same after reconnecting
+local function SaveBodygroups(client, character)
+	local groups = {}
+
+	for i = 0, client:GetNumBodyGroups() - 1 do
+		groups[i] = client:GetBodygroup(i)
+	end
+
+	character:SetData("groups", groups)
+end
+
 function ITEM:ResetBodygroups(client)
-	if istable(self.bodyGroupsUnequipped) or isfunction(self.bodyGroupsUnequipped) then
+	local mayaGroups = self:GetMayaGroups(client)
+
+	if mayaGroups then
+		for k in pairs(mayaGroups) do
+			local index = client:FindBodygroupByName(k)
+
+			if (index > -1) then
+				client:SetBodygroup(index, 0)
+			end
+		end
+	elseif istable(self.bodyGroupsUnequipped) or isfunction(self.bodyGroupsUnequipped) then
 		local bggroups = self.bodyGroupsUnequipped
 		if isfunction(self.bodyGroupsUnequipped) then
 			bggroups = self.bodyGroupsUnequipped(self, client)
@@ -62,10 +97,11 @@ function ITEM:AddOutfit(client)
 
 	self:SetData("equip", true)
 
+	local bOwnBodygroups = self:HasOwnBodygroups(client)
 	local groups = character:GetData("groups", {})
 
 	-- remove original bodygroups
-	if (!table.IsEmpty(groups)) then
+	if (!bOwnBodygroups and !table.IsEmpty(groups)) then
 		character:SetData("oldGroups" .. self.outfitCategory, groups)
 		character:SetData("groups", {})
 
@@ -103,7 +139,7 @@ function ITEM:AddOutfit(client)
 	groups = self:GetData("groups", {})
 
 	-- restore bodygroups saved to the item
-	if (!table.IsEmpty(groups) and self:ShouldRestoreBodygroups()) then
+	if (!bOwnBodygroups and !table.IsEmpty(groups) and self:ShouldRestoreBodygroups()) then
 		for k, v in pairs(groups) do
 			client:SetBodygroup(k, v)
 		end
@@ -114,6 +150,9 @@ function ITEM:AddOutfit(client)
 		if isfunction(self.bodyGroups) then
 			bggroups = self.bodyGroups(self, client)
 		end
+
+		bggroups = self:GetMayaGroups(client) or bggroups
+
 		for k, v in pairs(bggroups) do
 			local index = client:FindBodygroupByName(k)
 
@@ -121,6 +160,10 @@ function ITEM:AddOutfit(client)
 				client:SetBodygroup(index, v)
 			end
 		end
+	end
+
+	if (bOwnBodygroups) then
+		SaveBodygroups(client, character)
 	end
 
 	local materials  = self:GetData("submaterial", {})
@@ -157,6 +200,7 @@ function ITEM:RemoveOutfit(client)
 
 	self:SetData("equip", false)
 
+	local bOwnBodygroups = self:HasOwnBodygroups(client)
 	local materials = {}
 
 	for k, _ in ipairs(client:GetMaterials()) do
@@ -184,7 +228,7 @@ function ITEM:RemoveOutfit(client)
 	end
 
 	-- save outfit bodygroups
-	if (!table.IsEmpty(groups)) then
+	if (!bOwnBodygroups and !table.IsEmpty(groups)) then
 		self:SetData("groups", groups)
 	end
 
@@ -218,6 +262,10 @@ function ITEM:RemoveOutfit(client)
 
 		character:SetData("groups", character:GetData("oldGroups" .. self.outfitCategory, {}))
 		character:SetData("oldGroups" .. self.outfitCategory, nil)
+	end
+
+	if (bOwnBodygroups) then
+		SaveBodygroups(client, character)
 	end
 
 	if (istable(self.attribBoosts)) then

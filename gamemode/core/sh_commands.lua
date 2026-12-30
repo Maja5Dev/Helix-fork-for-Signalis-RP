@@ -3,6 +3,36 @@ local function isValidSteamid(steamid)
 	return string.match(steamid, "^STEAM_[01]:[01]:%d+$") ~= nil or string.match(steamid, "^7656119%d+$") ~= nil
 end
 
+-- stored data and queued whitelists use the 64 bit form
+local function toSteamID64(steamid)
+	if (steamid:sub(1, 5) == "STEAM") then
+		return util.SteamIDTo64(steamid)
+	end
+
+	return steamid
+end
+
+-- An exact ID or name goes first, so "replika_stcr" doesn't find "replika_stcr_imperial"
+local function findClass(name, client)
+	local class = ix.class.GetClass(name)
+
+	if (class) then
+		return class
+	end
+
+	for _, v in ipairs(ix.class.list) do
+		if (L(v.name, client):utf8lower() == name:utf8lower()) then
+			return v
+		end
+	end
+
+	for _, v in ipairs(ix.class.list) do
+		if (ix.util.StringMatches(L(v.name, client), name) or ix.util.StringMatches(v.uniqueID, name)) then
+			return v
+		end
+	end
+end
+
 local function isSignalisRPPlayerVerified(steamid)
 		if !ix.config.Get("signalisRPverification", false) then
 				return true
@@ -752,15 +782,7 @@ ix.command.Add("PlyWhitelistClass", {
 			return "@invalidArg", 2
 		end
 
-		local class = ix.class.list[name]
-		if (!class) then
-			for _, v in ipairs(ix.class.list) do
-				if (ix.util.StringMatches(L(v.name, client), name) or ix.util.StringMatches(v.uniqueID, name)) then
-					class = v
-					break
-				end
-			end
-		end
+		local class = findClass(name, client)
 
 		if (class) then
 			local targetPlayer = ix.util.FindPlayer(target)
@@ -804,15 +826,7 @@ ix.command.Add("PlyForceWhitelistClass", {
 			return "@invalidArg", 2
 		end
 
-		local class = ix.class.list[name]
-		if (!class) then
-			for _, v in ipairs(ix.class.list) do
-				if (ix.util.StringMatches(L(v.name, client), name) or ix.util.StringMatches(v.uniqueID, name)) then
-					class = v
-					break
-				end
-			end
-		end
+		local class = findClass(name, client)
 
 		if (class) then
 			local targetPlayer = ix.util.FindPlayer(target)
@@ -836,6 +850,40 @@ ix.command.Add("PlyForceWhitelistClass", {
 			end
 		else
 			return "@invalidClass"
+		end
+	end
+})
+
+ix.command.Add("PlyWhitelistAll", {
+	description = "@cmdPlyWhitelistAll",
+	superAdminOnly = true,
+	arguments = bit.bor(ix.type.player, ix.type.optional),
+	OnRun = function(self, client, target)
+		target = target or client
+
+		local whitelists = target:GetData("whitelists", {})
+		local classWhitelists = target:GetData("class_whitelists", {})
+
+		whitelists[Schema.folder] = whitelists[Schema.folder] or {}
+		classWhitelists[Schema.folder] = classWhitelists[Schema.folder] or {}
+
+		for _, v in pairs(ix.faction.indices) do
+			whitelists[Schema.folder][v.uniqueID] = true
+		end
+
+		for _, v in pairs(ix.class.list) do
+			classWhitelists[Schema.folder][v.uniqueID] = true
+		end
+
+		-- set everything at once so it only gets networked and saved one time
+		target:SetData("whitelists", whitelists)
+		target:SetData("class_whitelists", classWhitelists)
+		target:SaveData()
+
+		for _, v in player.Iterator() do
+			if (self:OnCheckAccess(v) or v == target) then
+				v:NotifyLocalized("whitelistAll", client:GetName(), target:GetName())
+			end
 		end
 	end
 })
@@ -896,7 +944,7 @@ ix.command.Add("PlyUnwhitelistFaction", {
 				end
 			else
 				-- checking player data
-				local steamID64 = util.SteamIDTo64(target)
+				local steamID64 = toSteamID64(target)
 				local query = mysql:Select("ix_players")
 				query:Select("data")
 				query:Where("steamid", steamID64)
@@ -935,7 +983,7 @@ ix.command.Add("PlyUnwhitelistFaction", {
 				local queryQueued = mysql:Select("ix_queued_whitelists")
 				queryQueued:Select("index")
 				queryQueued:Where("type", "faction")
-				queryQueued:Where("steamid", target)
+				queryQueued:Where("steamid", steamID64)
 				queryQueued:Callback(function(result)
 					if (istable(result) and #result > 0) then
 						for k,v in pairs(result) do
@@ -943,7 +991,7 @@ ix.command.Add("PlyUnwhitelistFaction", {
 								-- delete the queued whitelist
 								local deleteQuery = mysql:Delete("ix_queued_whitelists")
 								deleteQuery:Where("type", "faction")
-								deleteQuery:Where("steamid", target)
+								deleteQuery:Where("steamid", steamID64)
 								deleteQuery:Where("index", faction.index)
 								deleteQuery:Execute()
 
@@ -975,16 +1023,7 @@ ix.command.Add("PlyUnwhitelistClass", {
 		ix.type.text
 	},
 	OnRun = function(self, client, target, name)
-		local class = ix.faction.teams[name]
-
-		if (!class) then
-			for _, v in ipairs(ix.class.list) do
-				if (ix.util.StringMatches(L(v.name, client), name) or ix.util.StringMatches(v.uniqueID, name)) then
-					class = v
-					break
-				end
-			end
-		end
+		local class = findClass(name, client)
 
 		if (class) then
 			local targetPlayer = ix.util.FindPlayer(target)
@@ -996,7 +1035,7 @@ ix.command.Add("PlyUnwhitelistClass", {
 					end
 				end
 			else
-				local steamID64 = util.SteamIDTo64(target)
+				local steamID64 = toSteamID64(target)
 				local query = mysql:Select("ix_players")
 				query:Select("data")
 				query:Where("steamid", steamID64)
@@ -1033,7 +1072,7 @@ ix.command.Add("PlyUnwhitelistClass", {
 				local queryQueued = mysql:Select("ix_queued_whitelists")
 				queryQueued:Select("index")
 				queryQueued:Where("type", "class")
-				queryQueued:Where("steamid", target)
+				queryQueued:Where("steamid", steamID64)
 				queryQueued:Callback(function(result)
 					if (istable(result) and #result > 0) then
 						for k,v in pairs(result) do
@@ -1041,7 +1080,7 @@ ix.command.Add("PlyUnwhitelistClass", {
 								-- delete the queued whitelist
 								local deleteQuery = mysql:Delete("ix_queued_whitelists")
 								deleteQuery:Where("type", "class")
-								deleteQuery:Where("steamid", target)
+								deleteQuery:Where("steamid", steamID64)
 								deleteQuery:Where("index", class.index)
 								deleteQuery:Execute()
 
@@ -1084,12 +1123,9 @@ ix.command.Add("CharFallOver", {
 
 ix.command.Add("BecomeClass", {
 	description = "@cmdBecomeClass",
+	adminOnly = true,
 	arguments = ix.type.text,
 	OnRun = function(self, client, class)
-		if client:IsAdmin() then
-			return "@noPerm"
-		end
-
 		local character = client:GetCharacter()
 
 		if (character) then
@@ -1104,13 +1140,13 @@ ix.command.Add("BecomeClass", {
 					return "@becomeClassFail", L(v.name, client)
 				end
 			else
-				for k, v in ipairs(ix.class.list) do
-					if (ix.util.StringMatches(v.uniqueID, class) or ix.util.StringMatches(L(v.name, client), class)) then
-						if (character:JoinClass(k)) then
-							return "@becomeClass", L(v.name, client)
-						else
-							return "@becomeClassFail", L(v.name, client)
-						end
+				local v = findClass(class, client)
+
+				if (v) then
+					if (character:JoinClass(v.index)) then
+						return "@becomeClass", L(v.name, client)
+					else
+						return "@becomeClassFail", L(v.name, client)
 					end
 				end
 			end
@@ -1197,36 +1233,32 @@ ix.command.Add("PlyTransferClass", {
 		ix.type.text
 	},
 	OnRun = function(self, client, target, name)
-		local class = ix.class.teams[name]
-
-		if (!class) then
-			for _, v in pairs(ix.class.list) do
-				if (ix.util.StringMatches(L(v.name, client), name)) then
-					class = v
-
-					break
-				end
-			end
-		end
+		local class = findClass(name, client)
 
 		if (class) then
-			local bHasWhitelist = target:GetPlayer():HasWhitelist(class.index)
+			local targetPlayer = target:GetPlayer()
 
-			if (bHasWhitelist) then
-				target.vars.class = class.uniqueID
+			if (targetPlayer:Team() != class.faction) then
+				return "@invalidClassFaction"
+			end
+
+			if (class.availableByDefault or targetPlayer:HasClassWhitelist(class.index)) then
+				local oldClass = target:GetClass()
+
 				target:SetClass(class.index)
+				hook.Run("PlayerJoinedClass", targetPlayer, class.index, oldClass)
 
 				if (class.OnTransferred) then
 					class:OnTransferred(target)
 				end
 
 				for _, v in ipairs(player.GetAll()) do
-					if (self:OnCheckAccess(v) or v == target:GetPlayer()) then
-						v:NotifyLocalized("cChangeFactionClass", client:GetName(), target:GetName(), L(faction.name, v))
+					if (self:OnCheckAccess(v) or v == targetPlayer) then
+						v:NotifyLocalized("cChangeFactionClass", client:GetName(), target:GetName(), L(class.name, v))
 					end
 				end
 			else
-				return "@charNotWhitelistedClass", target:GetName(), L(faction.name, client)
+				return "@charNotWhitelistedClass", target:GetName(), L(class.name, client)
 			end
 		else
 			return "@invalidClass"
@@ -1242,13 +1274,7 @@ ix.command.Add("CharSetClass", {
 		ix.type.text
 	},
 	OnRun = function(self, client, target, class)
-		local classTable
-
-		for _, v in ipairs(ix.class.list) do
-			if (ix.util.StringMatches(v.uniqueID, class) or ix.util.StringMatches(v.name, class)) then
-				classTable = v
-			end
-		end
+		local classTable = findClass(class, client)
 
 		if (classTable) then
 			local oldClass = target:GetClass()

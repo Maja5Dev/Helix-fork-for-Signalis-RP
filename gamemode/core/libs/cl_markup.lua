@@ -83,7 +83,7 @@ local function ExtractParams(p1,p2,p3)
 			if (rgba == nil) then
 				rgba = {}
 				local x = { "r", "g", "b", "a" }
-				n = 1
+				local n = 1
 				for k, v in string.gmatch(p2, "(%d+),?") do
 					rgba[ x[n] ] = k
 					n = n + 1
@@ -108,8 +108,8 @@ local function ExtractParams(p1,p2,p3)
 
 			local texture = Material(material)
 			local sizeData = string.Explode("x", p3 or "16x16")
-			w = tonumber(sizeData[1]) or 16
-			h = tonumber(sizeData[2]) or 16
+			local w = tonumber(sizeData[1]) or 16
+			local h = tonumber(sizeData[2]) or 16
 
 			if (texture) then
 				table.insert(blocks, {

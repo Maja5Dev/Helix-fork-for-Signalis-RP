@@ -21,7 +21,9 @@ do
 						end
 
 						local deleteQuery = mysql:Delete("ix_queued_whitelists")
-						deleteQuery:Where("index", class)
+						deleteQuery:Where("steamid", self:SteamID64())
+						deleteQuery:Where("type", v.type)
+						deleteQuery:Where("index", v.index)
 						deleteQuery:Execute()
 					end
 				end

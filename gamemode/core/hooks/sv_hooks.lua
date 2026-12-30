@@ -7,16 +7,15 @@ function GM:PlayerInitialSpawn(client)
 	if (client:IsBot()) then
 		local botID = os.time() + client:EntIndex()
 		
-		local faction_index = math.random(1, table.Count(ix.faction.indices))
-		local class_index = math.random(1, table.Count(ix.class.list))
-
-		local faction = ix.faction.indices[faction_index]
-		local class = ix.class.indices[class_index]
+		local class = ix.class.list[math.random(1, math.max(#ix.class.list, 1))]
+		local faction = class and ix.faction.indices[class.faction]
+		local model = class and table.Random(class:GetModels(client))
 
 		local character = ix.char.New({
 			name = client:Name(),
 			faction = faction and faction.uniqueID or "unknown",
-			model = faction and table.Random(class:GetModels(client)) or "models/gman.mdl"
+			class = class and class.uniqueID,
+			model = model and model.mdl or "models/gman.mdl"
 		}, botID, client, client:SteamID64())
 		character.isBot = true
 

@@ -752,7 +752,7 @@ function PANEL:Populate(redo)
 				panel:SetHeight(64)
 				panel:Dock(TOP)
 
-				slider = panel:Add("DNumSlider")
+				local slider = panel:Add("DNumSlider")
 				slider:Dock(FILL)
 				slider:SetText("")
 				slider:SetMin(v.min or 0)

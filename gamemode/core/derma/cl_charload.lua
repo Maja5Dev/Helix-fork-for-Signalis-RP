@@ -31,7 +31,7 @@ local function SetCharacter(self, character)
 		self:SetPos(Vector(0, 0, 0))
 		local bone = self:LookupBone("ValveBiped.Bip01_Neck1")
 		if bone then
-			height = self:GetBonePosition(bone).z + 5
+			local height = self:GetBonePosition(bone).z + 5
 			if height > 60 then
 				self:SetPos(self:GetPos() - Vector(0, 0, height - 60))
 				table.ForceInsert(setupHeightsFor, self:GetModel())

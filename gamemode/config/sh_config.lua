@@ -25,7 +25,7 @@ ix.config.Add("allowMultipleCharacterInteraction", true, "Allow different charac
 })
 
 ix.config.Add("dropActiveWeaponOnDeath", true, "Drop active weapon on death", nil, {
-	category = "weapons"
+	category = "Weapons"
 })
 
 ix.config.Add("color", Color(168, 2, 11, 255), "The main color theme for the framework.", function(oldValue, newValue)

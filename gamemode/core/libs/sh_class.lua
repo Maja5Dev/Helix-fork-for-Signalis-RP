@@ -210,16 +210,17 @@ if (SERVER) then
 			end
 		end
 
-		self:JoinClass(goClass)
-
-		hook.Run("PlayerJoinedClass", client, goClass)
+		-- joining without a class would end up back here
+		if (goClass) then
+			self:JoinClass(goClass)
+		end
 	end
 
 	function GM:PlayerJoinedClass(client, class, oldClass)
 		local info = ix.class.list[class]
 		local info2 = ix.class.list[oldClass]
 
-		if (info.OnSet) then
+		if (info and info.OnSet) then
 			info:OnSet(client)
 		end
 

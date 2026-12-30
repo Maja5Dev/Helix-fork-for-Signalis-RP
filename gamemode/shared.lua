@@ -86,8 +86,8 @@ ix.util.IncludeDir("core/derma")
 ix.util.IncludeDir("core/hooks")
 
 -- Include language and default base items.
-ix.lang.LoadFromDir("helix/gamemode/languages")
-ix.item.LoadFromDir("helix/gamemode/items")
+ix.lang.LoadFromDir("signalis_rp_helix/gamemode/languages")
+ix.item.LoadFromDir("signalis_rp_helix/gamemode/items")
 
 -- Called after the gamemode has loaded.
 function GM:Initialize()

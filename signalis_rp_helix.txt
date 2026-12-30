@@ -1,4 +1,4 @@
-"helix"
+"signalis_rp_helix"
 {
 	"base"		"sandbox"
 	"title"		"Helix"

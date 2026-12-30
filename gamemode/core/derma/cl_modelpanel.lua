@@ -92,7 +92,7 @@ function PANEL:SetModel(model)
 		entity:SetPos(Vector(0, 0, 0))
 		local bone = entity:LookupBone("ValveBiped.Bip01_Neck1")
 		if bone then
-			height = entity:GetBonePosition(bone).z + 5
+			local height = entity:GetBonePosition(bone).z + 5
 			if height > 60 then
 				entity:SetPos(entity:GetPos() - Vector(0, 0, height - 60))
 			end

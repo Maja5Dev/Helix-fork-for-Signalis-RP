@@ -70,7 +70,7 @@ end
 -- @see ix.util.Include
 function ix.util.IncludeDir(directory, bFromLua)
 	-- By default, we include relatively to Helix.
-	local baseDir = "helix"
+	local baseDir = "signalis_rp_helix"
 
 	-- If we're in a schema, include relative to the schema.
 	if (Schema and Schema.folder and Schema.loading) then
@@ -578,11 +578,13 @@ if (CLIENT) then
 		ix.util.DrawPrecachedArc(ix.util.PrecacheArc(cx, cy, radius, thickness, startang, endang, roughness))
 	end
 
-	function ix.util.DrawPrecachedArc(arc) -- Draw a premade arc.
-		for _, v in ipairs(arc) do
-			surface.DrawPoly(v)
-		end
-	end
+    function ix.util.DrawPrecachedArc(arc)
+        for _, v in ipairs(arc) do
+            if v[1] and v[2] and v[3] and v[4] then
+                surface.DrawPoly(v)
+            end
+        end
+    end
 
 	function ix.util.PrecacheArc(cx, cy, radius, thickness, startang, endang, roughness)
 		local quadarc = {}
@@ -1165,5 +1167,5 @@ function ix.util.MetatableSafeTableMerge(destination, source)
 	return destination;
 end
 
-ix.util.Include("helix/gamemode/core/meta/sh_entity.lua")
-ix.util.Include("helix/gamemode/core/meta/sh_player.lua")
+ix.util.Include("signalis_rp_helix/gamemode/core/meta/sh_entity.lua")
+ix.util.Include("signalis_rp_helix/gamemode/core/meta/sh_player.lua")

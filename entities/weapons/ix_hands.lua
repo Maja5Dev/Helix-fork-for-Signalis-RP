@@ -73,7 +73,7 @@ if (CLIENT) then
 	end
 
 	hook.Add("CreateMove", "ixHandsCreateMove", function(cmd)
-		if (LocalPlayer():GetLocalVar("bIsHoldingObject", false) and cmd:KeyDown(IN_ATTACK2)) then
+		if (IsValid(LocalPlayer()) and LocalPlayer():GetLocalVar("bIsHoldingObject", false) and cmd:KeyDown(IN_ATTACK2)) then
 			cmd:ClearMovement()
 			local angle = RenderAngles()
 			angle.z = 0
@@ -115,24 +115,6 @@ end
 function SWEP:OnReloaded()
 	self.maxHoldDistanceSquared = self.maxHoldDistance ^ 2
 	self:DropObject()
-end
-
-function SWEP:Holster()
-	if (!IsValid(self:GetOwner())) then
-		return
-	end
-
-	local viewModel = self:GetOwner():GetViewModel()
-
-	if (IsValid(viewModel)) then
-		viewModel:SetPlaybackRate(1)
-		viewModel:ResetSequence(ACT_VM_FISTS_HOLSTER)
-		if CLIENT then
-			self.NextAllowedPlayRateChange = CurTime() + viewModel:SequenceDuration()
-		end
-	end
-
-	return true
 end
 
 function SWEP:Think()

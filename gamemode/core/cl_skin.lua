@@ -580,10 +580,10 @@ do
 	sound.Add({
 		name = "Helix.Notify",
 		channel = CHAN_STATIC,
-		volume = 0.35,
+		volume = 0.5,
 		level = 80,
-		pitch = 140,
-		sound = "weapons/grenade/tick1.wav"
+		pitch = 100,
+		sound = "eternalis/signalis_ui/keyboard_key.wav"
 	})
 end
 

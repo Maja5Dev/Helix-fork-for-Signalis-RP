@@ -34,7 +34,7 @@ ix.char.vars = ix.char.vars or {}
 -- @table ix.char.cache
 ix.char.cache = ix.char.cache or {}
 
-ix.util.Include("helix/gamemode/core/meta/sh_character.lua")
+ix.util.Include("signalis_rp_helix/gamemode/core/meta/sh_character.lua")
 
 if (SERVER) then
 	--- Creates a character object with its assigned properties and saves it to the database.
@@ -526,114 +526,17 @@ do
 			return character.vars.model or default
 		end,
 		OnDisplay = function(self, container, payload)
-			local scroll = container:Add("DScrollPanel")
-			scroll:Dock(FILL) -- TODO: don't fill so we can allow other panels
-			scroll.Paint = function(panel, width, height)
-				derma.SkinFunc("DrawImportantBackground", 0, 0, width, height, Color(255, 255, 255, 25))
-			end
-
-			local layout = scroll:Add("DIconLayout")
-			layout:Dock(FILL)
-			layout:SetSpaceX(1)
-			layout:SetSpaceY(1)
+			local looks = container:Add("ixCharacterLooks")
+			looks:Dock(FILL) -- TODO: don't fill so we can allow other panels
+			looks:SetPayload(payload)
 
 			local class = ix.class.list[payload.class]
 
 			if (class) then
-				local models = class:GetModels(LocalPlayer())
-
-				for k, v in SortedPairs(models) do
-					local icon = layout:Add("DModelPanel")
-					icon:SetSize(128, 256)
-					icon:SetModel(v.mdl)
-					icon.skin = v.skin
-					icon:SetFOV(50)
-					icon:InvalidateLayout(true)
-					icon:SetAnimated(false)
-					icon:SetAnimSpeed(0)
-					icon.DoClick = function(this)
-						payload:Set("model", k)
-					end
-					icon.PaintOver = function(this, w, h)
-						if (payload.model == k) then
-							local color = ix.config.Get("color", color_white)
-
-							surface.SetDrawColor(color.r, color.g, color.b, 200)
-
-							for i = 1, 3 do
-								local i2 = i * 2
-								surface.DrawOutlinedRect(i, i, w - i2, h - i2)
-							end
-						end
-					end
-					icon.PreDrawModel = function(self, ent)
-						ent:SetSkin(self.skin or 0)
-
-						if isstring(v.bodygroups) then
-							ent:SetBodyGroups(v.bodygroups)
-					
-						elseif istable(v.bodygroups) then
-							for k2, v2 in pairs(v.bodygroups) do
-								if isstring(k2) then
-									local index = ent:FindBodygroupByName(k2)
-					
-									if (index > -1) then
-										ent:SetBodygroup(index, v2)
-									end
-
-								elseif isnumber(k2) then
-									ent:SetBodygroup(k2, v2)
-								end
-							end
-						end
-					end
-
-					function icon:LayoutEntity(ent)
-					end
-
-					local bone =  icon.Entity:LookupBone("ValveBiped.Bip01_Head1")
-
-					if (bone) then
-						local headpos = icon.Entity:GetBonePosition(bone)
-						headpos = headpos - Vector(0, 0, 3)
-						icon:SetLookAt(headpos)
-						icon:SetCamPos(headpos + Vector(20, 0, 0))
-					end
-					
-					/*
-					local icon = layout:Add("SpawnIcon")
-					icon:SetSkinID(v.skin)
-					icon:SetSize(64, 128)
-					icon:InvalidateLayout(true)
-					icon.DoClick = function(this)
-						payload:Set("model", k)
-					end
-					icon.PaintOver = function(this, w, h)
-						if (payload.model == k) then
-							local color = ix.config.Get("color", color_white)
-
-							surface.SetDrawColor(color.r, color.g, color.b, 200)
-
-							for i = 1, 3 do
-								local i2 = i * 2
-								surface.DrawOutlinedRect(i, i, w - i2, h - i2)
-							end
-						end
-					end
-
-					if (isstring(v)) then
-						icon:SetModel(v)
-					else
-						print(v.skin)
-						icon:SetSkinID(v.skin)
-						icon:SetModel(v.mdl)
-						icon:SetBodyGroup(1, 2)
-					end
-					*/
-				end
+				looks:SetModels(class:GetModels(LocalPlayer()))
 			end
 
-			return scroll
+			return looks
 		end,
 		OnValidate = function(self, value, payload, client)
 			local class = ix.class.list[payload.class]
@@ -663,24 +566,11 @@ do
 					-- save skin/bodygroups to character data
 					local bodygroups = {}
 
-					--if istable(model.bodygroups) then
-						/*
-						for k,v in pairs(model.bodygroups) do
-							if isstring(k) then
-								local index = entity:FindBodygroupByName(k)
-				
-								if (index > -1) then
-									bodygroups[index] = tonumber(v) or 0
-								end
-								
-							elseif isnumber(k) then
-								bodygroups[k] = tonumber(v) or 0
-							end
+					if (istable(model.bodygroups)) then
+						for k, v in pairs(model.bodygroups) do
+							bodygroups[k] = tonumber(v) or 0
 						end
-						*/
-					--end
-
-					if model.bodygroups then
+					elseif (model.bodygroups) then
 						for i = 1, #model.bodygroups do
 							bodygroups[i - 1] = tonumber(model.bodygroups[i]) or 0
 						end
@@ -735,9 +625,10 @@ do
 			end
 		end,
 		OnGet = function(self, default)
-			local class = ix.class.list[self.vars.class]
+			-- the character stores the class's ID, everything else expects its index
+			local class = ix.class.GetClass(self.vars.class)
 
-			return class and class.uniqueID or 0
+			return class and class.index or 0
 		end,
 		OnValidate = function(self, index, data, client)
 			for k,v in pairs(ix.class.list) do
@@ -841,11 +732,13 @@ do
 			if class and class.remove_attributes == true then
 				payload.attributes = {}
 				for k, v in SortedPairsByMemberValue(ix.attributes.list, "name") do
+					local startingValue = 0
+
 					if isstring(v.defaultValue) then
 						startingValue = v.defaultValue
 
 					elseif isfunction(v.defaultValue) then
-						startingValue = v.defaultValue(class)
+						startingValue = v.defaultValue(class) or 0
 					end
 					payload.attributes[k] = startingValue
 				end
